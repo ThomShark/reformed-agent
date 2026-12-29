@@ -239,7 +239,10 @@ impl TuiState {
             self.status_message = BACKTRACK_STALE_PICK.to_string();
             return;
         };
-        self.put_before_message(edit.content.clone().unwrap_or_default());
+        let before = self.box_text();
+        let picked = edit.content.as_deref().unwrap_or_default();
+        self.recall_prompt(picked, app.input_history.len());
+        self.remember_edit(before);
         self.status_message = format!(
             "↺ Editing prompt {} — Enter rewinds here and sends · Esc Esc cancels",
             edit.ordinal + 1

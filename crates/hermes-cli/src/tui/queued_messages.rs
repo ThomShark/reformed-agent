@@ -208,8 +208,7 @@ pub(super) fn handle_key(key: KeyEvent, app: &App, state: &mut TuiState) -> bool
     let Some(message) = state.queued.waiting.pop_back() else {
         return false;
     };
-    state.input = message;
-    state.cursor_position = state.input.len();
+    state.recall(message);
     state.status_message = TAKEN_BACK.to_string();
     persist_tui_composer_draft(app, state);
     true
@@ -223,8 +222,8 @@ pub(super) fn unsent_text(state: &TuiState) -> String {
         .redirects
         .iter()
         .chain(&state.queued.waiting)
-        .chain(state.unsent_box_texts())
         .map(String::as_str)
+        .chain(state.unsent_box_texts())
         .collect();
     texts.join("\n\n")
 }
@@ -294,8 +293,7 @@ pub(super) fn settle_conversation(
         (false, false) => NOT_SAVED,
     };
     if same_session || !draft_saved {
-        state.replace_message(unsent_text(state));
-        state.set_aside = None;
+        state.replace_unsent_text(unsent_text(state));
         state.approvals.composer_filled(now);
     }
     state.queued = QueuedMessages::default();

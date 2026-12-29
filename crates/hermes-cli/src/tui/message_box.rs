@@ -5,6 +5,8 @@
 // Message box: what happens to its text besides typing
 // ---------------------------------------------------------------------------
 
+use std::sync::Arc;
+
 use super::backtrack::BACKTRACK_EDIT_CANCELLED;
 use super::*;
 
@@ -14,12 +16,18 @@ pub(super) const UNDO_LIMIT: usize = 200;
 pub(super) const CLEAR_HINT: &str = "esc again to clear the message";
 pub(super) const CLEARED_NOTICE: &str = "Message cleared. Ctrl+Z brings it back.";
 
-/// What the box showed before Up or a command put other text in it.
+/// What the text in the box hides, and where that text came from.
+#[derive(Clone, Default)]
 pub(super) struct SetAside {
-    unsent: String,
-    /// The sent prompt that Up shows instead. Once edited, it is unsent text too.
-    recalled: String,
+    /// Unsent texts that other text replaced. The last one returns first.
+    unsent: Vec<Arc<str>>,
+    /// The sent prompt that Up, a search or the prompt picker put in the box, and its place among
+    /// the earlier prompts. Once edited, it is unsent text too.
+    recalled: Option<(usize, Arc<str>)>,
 }
+
+/// The text of the box, its cursor and what it hides.
+pub(super) type BoxText = (String, usize, SetAside);
 
 /// Whether `key` undoes an edit (`false`) or redoes one (`true`).
 fn undo_or_redo(key: &KeyEvent) -> Option<bool> {
@@ -152,9 +160,14 @@ impl TuiState {
         (row, before.chars().map(char_width).sum())
     }
 
-    /// Keeps the text and cursor that an edit replaced, so that an undo brings them back.
-    pub(super) fn remember_edit(&mut self, before: (String, usize)) {
-        if before.0 == self.input {
+    pub(super) fn box_text(&self) -> BoxText {
+        let aside = self.set_aside.clone();
+        (self.input.clone(), self.cursor_position, aside)
+    }
+
+    /// Keeps what an edit replaced, so that an undo brings it back.
+    pub(super) fn remember_edit(&mut self, before: BoxText) {
+        if before.0 == self.input && before.2.unsent == self.set_aside.unsent {
             return;
         }
         self.redo.clear();
@@ -216,29 +229,32 @@ impl TuiState {
             Some(true) => (&mut self.redo, &mut self.undo),
             None => return false,
         };
-        let Some((input, cursor)) = from.pop() else {
+        let Some((input, cursor, aside)) = from.pop() else {
             return true;
         };
         to.push((
             std::mem::replace(&mut self.input, input),
             std::mem::replace(&mut self.cursor_position, cursor),
+            std::mem::replace(&mut self.set_aside, aside),
         ));
-        // Text from before the picked prompt must not rewind the conversation.
-        if self.input.is_empty() && self.backtrack_edit.take().is_some() {
-            self.status_message = BACKTRACK_EDIT_CANCELLED.to_string();
-        }
-        // The unsent text is back, so Up starts from the newest prompt again.
-        let aside = self.set_aside.as_ref();
-        if aside.is_some_and(|aside| aside.unsent == self.input) {
-            self.set_aside = None;
+        if self.input.is_empty() {
+            self.cancel_rewind();
         }
         self.selection_anchor = None;
         self.refresh_completions_for_app(Some(app));
         true
     }
 
+    /// Ends the edit of a picked prompt, as other text must not rewind the conversation.
+    fn cancel_rewind(&mut self) {
+        if self.backtrack_edit.take().is_some() {
+            self.status_message = BACKTRACK_EDIT_CANCELLED.to_string();
+        }
+    }
+
     /// Shows `text` in the box. No completions open, as they would take the next Up or Down.
     pub(super) fn recall(&mut self, text: String) {
+        self.set_aside.recalled = None;
         self.cursor_position = text.len();
         self.input = text;
         self.selection_anchor = None;
@@ -246,80 +262,119 @@ impl TuiState {
         self.completion_index = None;
     }
 
-    /// As `recall`, and an undo brings back what `text` replaced.
-    pub(super) fn replace_message(&mut self, text: String) {
-        let before = (self.input.clone(), self.cursor_position);
+    /// Whether the text in the box would be lost without a draft: it is neither blank nor a sent
+    /// prompt that nobody edited.
+    fn shows_unsent_text(&self) -> bool {
+        let recalled = self.set_aside.recalled.as_ref();
+        !self.input.trim().is_empty() && recalled.is_none_or(|(_, sent)| **sent != *self.input)
+    }
+
+    /// Keeps unsent text that other text is about to replace. It returns with Down or after a send.
+    fn set_text_aside(&mut self) {
+        if self.shows_unsent_text() {
+            self.set_aside.unsent.push(self.input.as_str().into());
+        }
+    }
+
+    /// Puts `text` in the box and drops all unsent text, which is part of `text` or saved. An undo
+    /// brings it back.
+    pub(super) fn replace_unsent_text(&mut self, text: String) {
+        let before = self.box_text();
+        self.set_aside.unsent.clear();
         self.recall(text);
         self.remember_edit(before);
     }
 
-    /// As `replace_message`, and unsent text in the box returns with Down or after the next send.
+    /// Puts unsent text in the box and sets aside what was there.
     pub(super) fn put_before_message(&mut self, text: String) {
-        if self.set_aside.is_none() && !self.input.trim().is_empty() {
-            self.set_aside = Some(SetAside {
-                unsent: self.input.clone(),
-                recalled: String::new(),
-            });
-        }
-        self.replace_message(text);
+        let before = self.box_text();
+        self.set_text_aside();
+        self.recall(text);
+        self.remember_edit(before);
     }
 
-    /// Up on the first line: shows the prompt before this one and sets unsent text aside.
+    /// Shows a sent prompt, from which Up and Down go on at `index`, and sets unsent text aside.
+    pub(super) fn recall_prompt(&mut self, prompt: &str, index: usize) {
+        self.set_text_aside();
+        self.recall(prompt.to_string());
+        self.set_aside.recalled = Some((index, prompt.into()));
+    }
+
+    /// Up on the first line: shows the prompt before this one.
     pub(super) fn show_older_prompt(&mut self, app: &mut App) {
-        if self.set_aside.is_none() {
-            app.history_index = app.input_history.len();
+        let recalled = self.set_aside.recalled.as_ref();
+        app.history_index = recalled.map_or(app.input_history.len(), |(index, _)| *index);
+        if let Some(older) = app.history_prev().map(str::to_string) {
+            self.recall_prompt(&older, app.history_index);
         }
-        let Some(recalled) = app.history_prev().map(str::to_string) else {
-            return;
-        };
-        self.recall_prompt(recalled);
     }
 
-    /// Down on the last line: shows the prompt after this one. After the newest prompt comes the
-    /// unsent text.
+    /// Down on the last line: shows the prompt after this one. After the newest prompt come the
+    /// texts that were set aside, in turn.
     pub(super) fn show_newer_prompt(&mut self, app: &mut App) {
-        if self.set_aside.is_none() {
-            return;
+        let picked = self.backtrack_edit.is_some();
+        match &self.set_aside.recalled {
+            Some((index, _)) if !picked => {
+                app.history_index = *index;
+                if let Some(newer) = app.history_next().map(str::to_string) {
+                    self.recall_prompt(&newer, app.history_index);
+                    return;
+                }
+            }
+            // Nothing comes after unsent text or a prompt picked for editing.
+            _ if self.set_aside.unsent.is_empty() => return,
+            _ => {}
         }
-        if let Some(recalled) = app.history_next().map(str::to_string) {
-            self.recall_prompt(recalled);
-        } else if let Some(aside) = self.set_aside.take() {
-            self.recall(aside.unsent);
+        if self.shows_unsent_text() {
+            self.set_aside.unsent.insert(0, self.input.as_str().into());
         }
+        self.show_text_set_aside();
     }
 
-    fn recall_prompt(&mut self, recalled: String) {
-        let unsent = match self.set_aside.take() {
-            Some(aside) => aside.unsent,
-            None => self.input.clone(),
-        };
-        self.recall(recalled.clone());
-        self.set_aside = Some(SetAside { unsent, recalled });
+    fn show_text_set_aside(&mut self) {
+        let text = self.set_aside.unsent.pop();
+        self.recall(text.as_deref().unwrap_or_default().to_string());
+    }
+
+    /// Ends the history search. Esc also brings back what a match replaced.
+    pub(super) fn end_history_search(&mut self, restore: bool) {
+        self.history_search_active = false;
+        self.history_search_query.clear();
+        let before = self.before_search.take();
+        if !restore || self.shows_unsent_text() {
+            return;
+        }
+        if let Some((input, cursor, mut aside)) = before {
+            // Text that was set aside during the search is kept.
+            let mut unsent = std::mem::take(&mut self.set_aside.unsent);
+            unsent.retain(|text| **text != *input && !aside.unsent.contains(text));
+            aside.unsent.splice(0..0, unsent);
+            self.recall(input);
+            self.cursor_position = cursor;
+            self.set_aside = aside;
+        }
     }
 
     /// Takes the message to send. Unsent text that was set aside goes back in the box, where a
     /// second Enter must not send it.
     pub(super) fn take_message(&mut self, app: &mut App) -> String {
         app.history_index = app.input_history.len();
+        self.end_history_search(false);
+        let before = self.box_text();
         let message = self.input.clone();
-        let aside = self.set_aside.take();
-        self.replace_message(aside.map(|aside| aside.unsent).unwrap_or_default());
+        self.show_text_set_aside();
+        self.remember_edit(before);
         if !self.input.is_empty() {
             self.approvals.composer_filled(Instant::now());
         }
         message
     }
 
-    /// The texts of the box that are not sent yet: the one set aside, then the one that shows.
-    pub(super) fn unsent_box_texts(&self) -> impl Iterator<Item = &String> {
-        let aside = self
-            .set_aside
-            .as_ref()
-            .filter(|aside| !aside.unsent.trim().is_empty());
-        let shown = Some(&self.input).filter(|text| {
-            !text.trim().is_empty() && aside.is_none_or(|aside| aside.recalled != **text)
-        });
-        aside.map(|aside| &aside.unsent).into_iter().chain(shown)
+    /// The texts of the box that are not sent yet: those set aside, then the one that shows.
+    pub(super) fn unsent_box_texts(&self) -> impl Iterator<Item = &str> {
+        let shown = self.shows_unsent_text().then_some(self.input.as_str());
+        let aside = self.set_aside.unsent.iter().map(|text| &**text);
+        aside.chain(shown)
     }
 
     /// Esc with text in the box. One press keeps the text, and the next in a row clears it.

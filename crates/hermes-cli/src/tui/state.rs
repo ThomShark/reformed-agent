@@ -15,11 +15,13 @@ pub struct TuiState {
     pub input: String,
     /// Cursor position within the input buffer (byte offset).
     pub cursor_position: usize,
-    /// The text and cursor before each edit, oldest first, and those that an undo replaced.
-    pub(super) undo: Vec<(String, usize)>,
-    pub(super) redo: Vec<(String, usize)>,
+    /// The box before each edit, oldest first, and what an undo replaced.
+    pub(super) undo: Vec<message_box::BoxText>,
+    pub(super) redo: Vec<message_box::BoxText>,
     /// Unsent text that other text in the box hides for now.
-    pub(super) set_aside: Option<message_box::SetAside>,
+    pub(super) set_aside: message_box::SetAside,
+    /// The box when the history search began.
+    pub(super) before_search: Option<message_box::BoxText>,
     /// The next Esc clears the box.
     pub(super) clear_primed: bool,
     /// Auto-completion suggestions (populated in Command mode).
@@ -181,7 +183,8 @@ impl Default for TuiState {
             cursor_position: 0,
             undo: Vec::new(),
             redo: Vec::new(),
-            set_aside: None,
+            set_aside: message_box::SetAside::default(),
+            before_search: None,
             clear_primed: false,
             completions: Vec::new(),
             completion_index: None,

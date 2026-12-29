@@ -237,7 +237,7 @@ impl TuiState {
         if normalized.is_empty() {
             return;
         }
-        let before = (self.input.clone(), self.cursor_position);
+        let before = self.box_text();
         let at = Self::clamp_char_boundary(&self.input, self.cursor_position);
         self.input.insert_str(at, &normalized);
         self.cursor_position = at.saturating_add(normalized.len());

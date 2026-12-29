@@ -100,7 +100,7 @@ fn history_search_suggests_for_the_input_it_finds() {
     press(&mut state, KeyCode::Backspace, KeyModifiers::NONE);
     assert_eq!(state.input, "ask again");
     press(&mut state, KeyCode::Char('i'), KeyModifiers::NONE);
-    press(&mut state, KeyCode::Esc, KeyModifiers::NONE);
+    press(&mut state, KeyCode::Char('r'), KeyModifiers::CONTROL);
     assert!(!state.history_search_active);
     press(&mut state, KeyCode::Tab, KeyModifiers::NONE);
     assert_eq!(state.input, "/skin");
@@ -139,7 +139,11 @@ fn keyboard_history_scroll_and_multiline_edits_keep_separate_state() {
         assert_eq!(state.cursor_position, expected.len());
     }
     let search = control(KeyCode::Char('r'));
-    for close in [plain(KeyCode::Esc), search] {
+    // Esc brings back what the search replaced. Ctrl+R keeps what it found.
+    for (close, left) in [
+        (plain(KeyCode::Esc), "read archive"),
+        (search, "collect final"),
+    ] {
         assert!(!state.handle_key(search, &mut app));
         assert!(state.history_search_active);
         for ch in ['c', 'o'] {
@@ -152,7 +156,7 @@ fn keyboard_history_scroll_and_multiline_edits_keep_separate_state() {
         assert!(!state.handle_key(close, &mut app));
         assert!(!state.history_search_active);
         assert!(state.history_search_query.is_empty());
-        assert_eq!(state.input, "collect final");
+        assert_eq!(state.input, left);
     }
     let lane_open = state.activity_lane_open;
     assert!(!state.handle_key(control(KeyCode::Char('l')), &mut app));

@@ -373,6 +373,106 @@ fn sending_an_earlier_prompt_gives_the_unsent_text_back() {
     assert!(state.input.is_empty());
 }
 
+/// Presses `keys` as the interface does and gives the messages that were sent. A command runs.
+/// `^` holds Ctrl for the next key, and `↑ ↓ ← ⎋ ⏎` are the keys they show.
+async fn press_keys(app: &mut App, state: &mut TuiState, keys: &str) -> Vec<String> {
+    let mut sent = Vec::new();
+    let mut keys = keys.chars();
+    while let Some(ch) = keys.next() {
+        let key = match ch {
+            '^' => KeyEvent::new(KeyCode::Char(keys.next().unwrap()), CTRL),
+            '↑' => KeyEvent::from(KeyCode::Up),
+            '↓' => KeyEvent::from(KeyCode::Down),
+            '←' => KeyEvent::from(KeyCode::Left),
+            '⎋' => KeyEvent::from(KeyCode::Esc),
+            '⏎' => KeyEvent::from(KeyCode::Enter),
+            ch => KeyEvent::from(KeyCode::Char(ch)),
+        };
+        if state.modal_active() {
+            let action = state.handle_modal_key(key);
+            dispatch_modal_action(action, app, state).await.unwrap();
+            continue;
+        }
+        assert!(!state.handle_key(key, app));
+        if !is_submit_shortcut(&key, &state.input) {
+            persist_typed_composer_draft(app, state);
+            continue;
+        }
+        if !can_submit_input(app, state) {
+            continue;
+        }
+        let message = state.take_message(app);
+        let saved = persist_tui_composer_draft(app, state);
+        if commands::is_slash_command(&message, Some(&app.config)) {
+            let earlier = queued_messages::Conversation::of(app);
+            let result = app.handle_input(&message).await;
+            finish_slash_command(app, state, result, &earlier, saved, Instant::now());
+        }
+        sent.push(message);
+    }
+    state.draft_saver.save_typed();
+    sent
+}
+
+#[tokio::test]
+async fn text_that_a_sent_prompt_replaces_is_never_lost() {
+    if !crate::isolated_test_profile::enter(
+        "tui::tests::text_that_a_sent_prompt_replaces_is_never_lost",
+    ) {
+        return;
+    }
+    let (mut app, _server, _) = queue_app().await;
+    for (keys, shown, sent, draft) in [
+        // Up keeps text typed after an earlier prompt, and an edit of one.
+        ("↑^ubrand new↑↓↓", "brand new", "", "brand new"),
+        ("↑er↓", "older", "", "older"),
+        ("half↑er↓", "half", "", "older\n\nhalf"),
+        ("half↑er↓⏎", "older", "half", "older"),
+        ("half↑er↑↓⏎", "older", "old", "half\n\nolder"),
+        // An untouched prompt is not a draft.
+        ("↑", "old", "", ""),
+        ("↑↓", "", "", ""),
+        // A search sets text aside too. Esc brings it back and keeps what was typed since.
+        ("half^rol", "old", "", "half"),
+        ("half^rol⏎", "half", "old", "half"),
+        ("half^rol⏎⏎", "", "old half", ""),
+        ("half^rol⎋", "half", "", "half"),
+        ("half^rol^r", "old", "", "half"),
+        ("half^rol^r↑↓↓", "half", "", "half"),
+        ("↑↑^rol⎋↓", "old", "", ""),
+        // Undo and redo keep what is set aside.
+        ("half↑^z^y⏎", "half", "old", "half"),
+        ("half↑⏎^z⏎", "half", "old old", "half"),
+        ("half↑↑^z↓", "half", "", "half"),
+    ] {
+        app.input_history = ["older", "old"].map(String::from).to_vec();
+        let mut state = TuiState::default();
+        let messages = press_keys(&mut app, &mut state, keys).await;
+        assert_eq!(state.input, shown, "{keys}");
+        assert_eq!(messages.join(" "), sent, "{keys}");
+        assert_eq!(queue_draft(&app).unwrap_or_default(), draft, "{keys}");
+    }
+
+    // The prompt that `/undo` restores is unsent, edited or not.
+    for (edit, restored) in [("", "one"), ("!", "one!")] {
+        app.messages = vec![Message::user("one")];
+        app.input_history = vec!["/undo".to_string()];
+        let mut state = TuiState::default();
+        assert_eq!(press_keys(&mut app, &mut state, "half↑⏎").await, ["/undo"]);
+        press_keys(&mut app, &mut state, &format!("{edit}↓")).await;
+        assert_eq!(state.input, "half");
+        assert_eq!(queue_draft(&app), Some(format!("{restored}\n\nhalf")));
+        press_keys(&mut app, &mut state, "↓").await;
+        assert_eq!(state.input, restored);
+    }
+
+    // The cursor returns as well.
+    app.input_history = vec!["old".to_string()];
+    let mut state = TuiState::default();
+    press_keys(&mut app, &mut state, "half←^rol⎋").await;
+    assert_eq!((state.input.as_str(), state.cursor_position), ("half", 3));
+}
+
 #[test]
 fn sent_prompts_are_there_after_a_restart() {
     if !crate::isolated_test_profile::enter("tui::tests::sent_prompts_are_there_after_a_restart") {

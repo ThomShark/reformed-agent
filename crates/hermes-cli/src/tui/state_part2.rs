@@ -112,7 +112,7 @@ impl TuiState {
         if self.handle_undo_key(&key, app) {
             return false;
         }
-        let before = (self.input.clone(), self.cursor_position);
+        let before = self.box_text();
         let quit = match self.mode {
             InputMode::Normal => self.handle_normal_key(key, app),
             InputMode::Insert => self.handle_insert_key(key, app),
@@ -275,9 +275,11 @@ impl TuiState {
             }
             // Ctrl+R toggles reverse-search across message input history.
             KeyCode::Char('r') if mods.contains(KeyModifiers::CONTROL) => {
-                self.history_search_active = !self.history_search_active;
-                if !self.history_search_active {
-                    self.history_search_query.clear();
+                if self.history_search_active {
+                    self.end_history_search(false);
+                } else {
+                    self.history_search_active = true;
+                    self.before_search = Some(self.box_text());
                 }
                 false
             }
@@ -302,8 +304,7 @@ impl TuiState {
             }
             KeyCode::Esc => {
                 if self.history_search_active {
-                    self.history_search_active = false;
-                    self.history_search_query.clear();
+                    self.end_history_search(true);
                     return false;
                 }
                 self.completions.clear();
@@ -337,11 +338,9 @@ impl TuiState {
     /// Puts the newest input that matches the history search in the composer.
     fn show_history_match(&mut self, app: &App) {
         let query = &self.history_search_query;
-        let found = app.input_history.iter().rev().find(|h| h.contains(query));
+        let found = app.input_history.iter().rposition(|h| h.contains(query));
         if let Some(found) = found.filter(|_| !query.is_empty()) {
-            self.input = found.clone();
-            self.cursor_position = self.input.len();
-            self.selection_anchor = None;
+            self.recall_prompt(&app.input_history[found], found);
             self.refresh_completions_for_app(Some(app));
         }
     }
