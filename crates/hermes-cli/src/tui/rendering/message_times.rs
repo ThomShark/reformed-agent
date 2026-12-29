@@ -4,6 +4,7 @@
 //! When each message arrived, for the `/timestamps` labels.
 
 use hermes_agent::SessionPersistence;
+use jiff::{civil::Date, tz::TimeZone, Timestamp};
 
 use super::*;
 
@@ -32,8 +33,9 @@ pub(in crate::tui) fn message_time_keys(messages: &[Message]) -> Vec<u64> {
 }
 
 /// The time of day, with the date in front of an earlier day's.
-fn time_label(at: &jiff::Zoned, now: &jiff::Zoned) -> String {
-    let format = if at.date() == now.date() {
+pub(in crate::tui) fn time_label(at: Timestamp, today: Date) -> String {
+    let at = at.to_zoned(TimeZone::system());
+    let format = if at.date() == today {
         "%H:%M:%S"
     } else {
         "%Y-%m-%d %H:%M"
@@ -41,16 +43,25 @@ fn time_label(at: &jiff::Zoned, now: &jiff::Zoned) -> String {
     at.strftime(format).to_string()
 }
 
+/// Take up a new day, as the lines drawn before it have labels without a date. True if it is new.
+pub(in crate::tui) fn start_day(state: &mut TuiState, today: Date) -> bool {
+    let is_new = std::mem::replace(&mut state.labels_day, today) != today;
+    if is_new {
+        state.transcript_cache = TranscriptCache::default();
+    }
+    is_new
+}
+
 /// Give the messages with the keys `now` their times. One of the first `kept` that has not moved
 /// keeps its time from `before`. If only new messages follow, those get `arrived`. After any other
 /// change a time could belong to another message, so new messages get none and neither does one
 /// with an equal further on in `before`: either of the two may be the one that is left.
 fn carry_times(
-    before: &[(u64, String)],
+    before: &[(u64, Option<Timestamp>)],
     kept: usize,
     now: Vec<u64>,
-    arrived: &str,
-) -> Vec<(u64, String)> {
+    arrived: Option<Timestamp>,
+) -> Vec<(u64, Option<Timestamp>)> {
     let same = before
         .iter()
         .zip(&now)
@@ -63,24 +74,21 @@ fn carry_times(
             let time = if at < same.min(kept)
                 && (only_added || before[at + 1..].iter().all(|(old, _)| *old != key))
             {
-                before[at].1.clone()
-            } else if only_added {
-                arrived.to_string()
+                before[at].1
             } else {
-                String::new()
+                arrived.filter(|_| only_added)
             };
             (key, time)
         })
         .collect()
 }
 
-/// The times kept with a saved session's messages. One is blank when the message was older than
+/// The times kept with a saved session's messages. One is missing when the message was older than
 /// the save that wrote it.
 fn saved_message_times(
     store: &SessionPersistence,
     session_id: &str,
-    now: &jiff::Zoned,
-) -> Vec<(u64, String)> {
+) -> Vec<(u64, Option<Timestamp>)> {
     let load = |before| {
         store
             .load_transcript_page_backward(session_id, before, usize::MAX)
@@ -93,12 +101,7 @@ fn saved_message_times(
         .rev()
         .flat_map(|page| page.messages)
         .collect();
-    let label = |saved_at: &str| {
-        saved_at
-            .parse::<jiff::Timestamp>()
-            .map(|at| time_label(&at.to_zoned(now.time_zone().clone()), now))
-            .unwrap_or_default()
-    };
+    let parse = |at: &str| at.parse::<Timestamp>().ok();
     rows.chunk_by(|a, b| a.created_at == b.created_at)
         .flat_map(|save| {
             let shown = || save.iter().filter(|row| row.role != "system");
@@ -108,14 +111,10 @@ fn saved_message_times(
                 && save
                     .iter()
                     .all(|row| row.name.as_deref() != Some(SUMMARY_NAME));
-            let time = if one_turn {
-                label(&save[0].created_at)
-            } else {
-                String::new()
-            };
+            let time = parse(&save[0].created_at).filter(|_| one_turn);
             shown().map(move |row| {
                 let (text, call) = (row.content.as_deref(), row.tool_call_id.as_deref());
-                (message_time_key(&row.role, text, call), time.clone())
+                (message_time_key(&row.role, text, call), time)
             })
         })
         .collect()
@@ -132,17 +131,16 @@ pub(in crate::tui) fn enter_session(app: &App, state: &mut TuiState, transcript:
         Vec::new()
     } else {
         let store = SessionPersistence::new(&app.state_root);
-        saved_message_times(&store, &app.session_id, &jiff::Zoned::now())
+        saved_message_times(&store, &app.session_id)
     };
     // A message that was here already did not arrive now.
-    state.message_times = carry_times(&saved, usize::MAX, message_time_keys(transcript), "");
+    state.message_times = carry_times(&saved, usize::MAX, message_time_keys(transcript), None);
 }
 
 pub(in crate::tui) fn stamp_new_messages(state: &mut TuiState, transcript: &[Message]) {
-    let now = jiff::Zoned::now();
     let keys = message_time_keys(transcript);
-    let arrived = time_label(&now, &now);
-    state.message_times = carry_times(&state.message_times, usize::MAX, keys, &arrived);
+    let arrived = Some(Timestamp::now());
+    state.message_times = carry_times(&state.message_times, usize::MAX, keys, arrived);
 }
 
 /// Forget the times from `app.messages[from]` on: those messages were sent or loaded again.
@@ -156,7 +154,7 @@ pub(in crate::tui) fn forget_times(state: &mut TuiState, app: &App, from: usize)
         .filter(|msg| msg.role != hermes_core::MessageRole::System)
         .count();
     let keys = message_time_keys(&app.transcript_messages());
-    state.message_times = carry_times(&state.message_times, kept, keys, "");
+    state.message_times = carry_times(&state.message_times, kept, keys, None);
     // The drawn lines hold the old times.
     state.transcript_cache = TranscriptCache::default();
 }

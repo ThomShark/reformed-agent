@@ -268,6 +268,7 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
     'main_loop: while app.running {
         // Here, as the frame tick can wait for as long as other events keep coming.
         state.draft_saver.tick(Instant::now());
+        needs_redraw |= start_day(&mut state, jiff::Zoned::now().date());
         needs_redraw |= show_provider_lists(&mut state).await;
         needs_redraw |= show_provider_models(&mut state, &app).await;
         app.command_approval

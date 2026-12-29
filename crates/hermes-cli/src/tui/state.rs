@@ -84,8 +84,10 @@ pub struct TuiState {
     pub(super) transcript_cache: TranscriptCache,
     /// Expand state for tool cards by transcript key.
     pub(super) expanded_tool_cards: HashSet<String>,
-    /// The key and time of each shown message, in order. The time is blank when not known.
-    pub(super) message_times: Vec<(u64, String)>,
+    /// The key and time of each shown message, in order. The time is missing when not known.
+    pub(super) message_times: Vec<(u64, Option<jiff::Timestamp>)>,
+    /// The day whose messages show no date.
+    pub(super) labels_day: jiff::civil::Date,
     /// The session that `message_times` belongs to.
     pub(super) entered_session: String,
     /// Animation frame index for companion pet rendering.
@@ -217,6 +219,7 @@ impl Default for TuiState {
             transcript_cache: TranscriptCache::default(),
             expanded_tool_cards: HashSet::new(),
             message_times: Vec::new(),
+            labels_day: jiff::Zoned::now().date(),
             entered_session: String::new(),
             pet_frame: 0,
             processing_started_at: None,

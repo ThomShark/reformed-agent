@@ -13,26 +13,33 @@ fn draw(app: &App, state: &mut TuiState) {
         .unwrap();
 }
 
-/// Draws `app` in a new state and then gives its messages `times`.
-fn drawn_with(app: &App, times: &[&str]) -> TuiState {
+/// Second `n`, which `shown_times` shows as `n`.
+fn second(n: usize) -> Option<Timestamp> {
+    Some(Timestamp::from_second(n as i64).unwrap())
+}
+
+/// Draws the `shown` messages of `app` in a new state and then gives them the times 1, 2 and so on.
+fn drawn_with(app: &App, shown: usize) -> TuiState {
     let mut state = TuiState {
         show_timestamps: true,
         ..TuiState::default()
     };
     draw(app, &mut state);
-    assert_eq!(state.message_times.len(), times.len());
-    for (row, time) in state.message_times.iter_mut().zip(times) {
-        row.1 = time.to_string();
+    assert_eq!(state.message_times.len(), shown);
+    for (row, n) in state.message_times.iter_mut().zip(1..) {
+        row.1 = second(n);
     }
     state
 }
 
-/// The time of each shown message, with `now` for one of the present day.
-fn shown_times(state: &TuiState) -> Vec<&str> {
-    let times = state.message_times.iter().map(|(_, time)| time.as_str());
-    times
-        .map(|time| if time.len() == 8 { "now" } else { time })
-        .collect()
+/// The time of each shown message: that of `second`, `now` or nothing.
+fn shown_times(state: &TuiState) -> Vec<String> {
+    let times = state.message_times.iter().map(|(_, time)| match time {
+        Some(time) if time.as_second() < 100 => time.as_second().to_string(),
+        Some(_) => "now".to_string(),
+        None => String::new(),
+    });
+    times.collect()
 }
 
 fn headings(state: &TuiState) -> Vec<String> {
@@ -52,11 +59,36 @@ fn save(store: &SessionPersistence, id: &str, messages: &[Message]) {
 
 #[test]
 fn a_time_from_an_earlier_day_carries_its_date() {
-    let at = |text: &str| text.parse::<jiff::Zoned>().unwrap();
-    let now = at("2026-12-24T09:05:07+00:00[UTC]");
-    assert_eq!(time_label(&now, &now), "09:05:07");
-    let earlier = at("2026-12-23T23:59:58+00:00[UTC]");
-    assert_eq!(time_label(&earlier, &now), "2026-12-23 23:59");
+    let day = jiff::civil::date(2026, 12, 23);
+    let late = day.at(23, 59, 58, 0).to_zoned(TimeZone::system()).unwrap();
+    assert_eq!(time_label(late.timestamp(), day), "23:59:58");
+    let next_day = day.tomorrow().unwrap();
+    assert_eq!(time_label(late.timestamp(), next_day), "2026-12-23 23:59");
+}
+
+#[test]
+fn a_chat_left_open_past_midnight_adds_the_date_to_its_times() {
+    if !crate::isolated_test_profile::enter(
+        "tui::rendering::message_times::tests::a_chat_left_open_past_midnight_adds_the_date_to_its_times",
+    ) {
+        return;
+    }
+    let mut app = build_test_app(&hermes_config::hermes_home());
+    app.messages = turn("run it").to_vec();
+    let mut state = drawn_with(&app, 2);
+    let day = jiff::civil::date(2026, 12, 23);
+    let late = day.at(23, 50, 12, 0).to_zoned(TimeZone::system()).unwrap();
+    state.message_times[0].1 = Some(late.timestamp());
+    assert!(start_day(&mut state, day));
+    draw(&app, &mut state);
+    assert!(headings(&state)[0].ends_with("USER  23:50:12"));
+
+    // The lines are drawn again on a new day only.
+    assert!(!start_day(&mut state, day));
+    assert_eq!(state.transcript_cache.total_messages, 2);
+    assert!(start_day(&mut state, day.tomorrow().unwrap()));
+    draw(&app, &mut state);
+    assert!(headings(&state)[0].ends_with("USER  2026-12-23 23:50"));
 }
 
 #[test]
@@ -73,12 +105,10 @@ fn messages_show_when_they_arrived_and_not_when_they_were_drawn() {
         .map(|n| Message::assistant(format!("saved {}", n / 2)))
         .collect();
     save(&store, &app.session_id, &many);
-    let years_later = "2090-01-02T03:04:05+00:00[UTC]".parse().unwrap();
-    let times = saved_message_times(&store, &app.session_id, &years_later);
+    let times = saved_message_times(&store, &app.session_id);
     let keys: Vec<u64> = times.iter().map(|(key, _)| *key).collect();
     assert_eq!(keys, message_time_keys(&many));
-    // `2026-12-24 03:04`, as it is not from `years_later`.
-    assert!(times.iter().all(|(_, time)| time.len() == 16), "{times:?}");
+    assert!(times.iter().all(|(_, time)| time.is_some()), "{times:?}");
 
     let mut state = TuiState::default();
     app.messages = many;
@@ -86,24 +116,24 @@ fn messages_show_when_they_arrived_and_not_when_they_were_drawn() {
     draw(&app, &mut state);
     let shown = shown_times(&state);
     assert_eq!(shown.len(), 251);
-    assert!(shown[..250].iter().all(|time| !time.is_empty()));
+    assert!(shown[..250].iter().all(|time| time == "now"));
     assert_eq!(shown[250], "");
 
     // The time is from the arrival, even if the labels are shown later.
     app.messages.push(Message::user("just typed"));
     draw(&app, &mut state);
     assert_eq!(shown_times(&state)[251], "now");
-    state.message_times[251].1 = "earlier".to_string();
+    state.message_times[251].1 = second(1);
     state.show_timestamps = true;
     draw(&app, &mut state);
     assert_eq!(headings(&state)[250], " ╭ ● REFORMED");
-    assert!(headings(&state)[251].ends_with("USER  earlier"));
+    let label = time_label(second(1).unwrap(), state.labels_day);
+    assert!(headings(&state)[251].ends_with(&format!("USER  {label}")));
 
     // A later equal message has its own time.
     app.messages.push(Message::user("just typed"));
     draw(&app, &mut state);
-    assert_eq!(state.message_times[251].1, "earlier");
-    assert_eq!(shown_times(&state)[252], "now");
+    assert_eq!(shown_times(&state)[251..], ["1", "now"]);
 
     // Another session starts afresh.
     app.session_id = "another".to_string();
@@ -118,17 +148,21 @@ fn messages_show_when_they_arrived_and_not_when_they_were_drawn() {
 #[test]
 fn times_stay_with_their_message_or_go() {
     let key = |text: &&str| message_time_key("user", Some(text), None);
-    let before = [("a", "1"), ("b", "2"), ("a", "3")].map(|(text, time)| (key(&text), time.into()));
+    let before = [("a", 1), ("b", 2), ("a", 3)].map(|(text, time)| (key(&text), second(time)));
     let carried = |kept: usize, now: &[&str]| -> Vec<String> {
-        let times = carry_times(&before, kept, now.iter().map(key).collect(), "new");
-        times.into_iter().map(|(_, time)| time).collect()
+        let keys = now.iter().map(key).collect();
+        let state = TuiState {
+            message_times: carry_times(&before, kept, keys, Some(Timestamp::now())),
+            ..TuiState::default()
+        };
+        shown_times(&state)
     };
     let all = usize::MAX;
     assert_eq!(carried(all, &["a", "b", "a"]), ["1", "2", "3"]);
-    assert_eq!(carried(all, &["a", "b", "a", "b"]), ["1", "2", "3", "new"]);
+    assert_eq!(carried(all, &["a", "b", "a", "b"]), ["1", "2", "3", "now"]);
     assert_eq!(
         carried(1, &["a", "b", "a", "b"]),
-        ["1", "new", "new", "new"]
+        ["1", "now", "now", "now"]
     );
     // Either `a` may be the one that is left, and `c` may be older than now.
     assert_eq!(carried(all, &["a"]), [""]);
@@ -160,18 +194,23 @@ fn a_removed_message_never_leaves_its_time_to_an_equal_one() {
 
     // `/undo`, then the same prompt again.
     app.messages = turn("run it").to_vec();
-    let mut state = drawn_with(&app, &["09:00", "09:01"]);
+    let mut state = drawn_with(&app, 2);
     draw(&app, &mut state);
     assert_eq!(app.undo_last().as_deref(), Some("run it"));
     draw(&app, &mut state);
     app.messages = turn("run it").to_vec();
     draw(&app, &mut state);
     assert_eq!(shown_times(&state), ["now", "now"]);
-    assert!(headings(&state).iter().all(|line| !line.contains("09:0")));
+    let old = second(1)
+        .unwrap()
+        .to_zoned(TimeZone::system())
+        .date()
+        .to_string();
+    assert!(headings(&state).iter().all(|line| !line.contains(&old)));
 
     // A compaction drops the first of 2 equal prompts and the next turn repeats it.
     app.messages = [turn("continue"), turn("continue")].concat();
-    let mut state = drawn_with(&app, &["09:00", "09:01", "10:00", "10:01"]);
+    let mut state = drawn_with(&app, 4);
     app.messages.drain(..2);
     app.messages.insert(0, Message::system("summary"));
     draw(&app, &mut state);
@@ -193,7 +232,7 @@ fn a_message_that_a_command_sent_or_loaded_again_loses_its_time() {
     app.messages.insert(0, Message::system("not shown"));
     app.push_ui_assistant("note");
     app.messages.extend(turn("again"));
-    let mut state = drawn_with(&app, &["1", "2", "3", "4", "5"]);
+    let mut state = drawn_with(&app, 5);
     forget_redone_times(&mut state, &mut app);
     assert_eq!(shown_times(&state), ["1", "2", "3", "4", "5"]);
 
@@ -209,20 +248,21 @@ fn a_message_that_a_command_sent_or_loaded_again_loses_its_time() {
     app.push_ui_assistant("retried");
     draw(&app, &mut state);
     assert_eq!(shown_times(&state), ["1", "2", "3", "", "", "now"]);
-    assert_eq!(headings(&state)[2], " ╭ ● REFORMED  3");
+    let label = time_label(second(3).unwrap(), state.labels_day);
+    assert_eq!(headings(&state)[2], format!(" ╭ ● REFORMED  {label}"));
     assert!(headings(&state)[3].ends_with("USER"));
 
     // The rows of a copy have the time of the copying, not of the messages.
     let copied = turn("copied").to_vec();
     crate::commands::continue_saved_chat(&mut app, "copy", None, copied, None);
     let store = SessionPersistence::new(&app.state_root);
-    let saved = saved_message_times(&store, &app.session_id, &jiff::Zoned::now());
-    assert!(saved.len() == 2 && !saved[0].1.is_empty());
+    let saved = saved_message_times(&store, &app.session_id);
+    assert!(saved.len() == 2 && saved[0].1.is_some());
     forget_redone_times(&mut state, &mut app);
     assert_eq!(state.entered_session, app.session_id);
     let shown = shown_times(&state);
     assert_eq!(shown[..2], ["", ""]);
-    assert!(!shown.contains(&"now"));
+    assert!(shown.iter().all(|time| time != "now"));
 }
 
 #[test]
@@ -237,10 +277,8 @@ fn a_saved_time_from_a_later_save_does_not_show() {
         for messages in saves {
             save(&store, id, messages);
         }
-        saved_message_times(&store, id, &jiff::Zoned::now())
-            .iter()
-            .map(|(_, time)| !time.is_empty())
-            .collect()
+        let times = saved_message_times(&store, id);
+        times.iter().map(|(_, time)| time.is_some()).collect()
     };
     let one = [vec![Message::system("prompt")], turn("a").to_vec()].concat();
     let two = [one.clone(), turn("c").to_vec()].concat();

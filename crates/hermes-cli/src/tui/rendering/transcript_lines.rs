@@ -29,7 +29,8 @@ pub(in crate::tui) fn append_transcript_message_lines(
         state
             .message_times
             .get(*rendered_messages - 1)
-            .map(|(_, time)| time.clone())
+            .and_then(|(_, time)| *time)
+            .map(|time| time_label(time, state.labels_day))
             .unwrap_or_default()
     } else {
         String::new()
