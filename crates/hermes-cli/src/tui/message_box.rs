@@ -55,6 +55,31 @@ pub(super) fn join_typed(events: impl Iterator<Item = TerminalEvent>) -> Vec<Ter
     joined
 }
 
+/// A command's name and the text after it.
+fn split_command(text: &str) -> (&str, &str) {
+    let text = text.trim();
+    let (name, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    (name, rest.trim_start())
+}
+
+/// The text to open in the editor when `input` is `/prompt` or an alias of it. A quick command of
+/// that name goes first.
+pub(super) fn editor_draft(app: &App, input: &str) -> Option<String> {
+    if !commands::is_slash_command(input, Some(&app.config)) {
+        return None;
+    }
+    let quick_commands = &app.config.quick_commands;
+    let command = match quick_commands.get(&commands::quick_command_key(input)) {
+        Some(quick) if quick.kind.trim().eq_ignore_ascii_case("alias") => {
+            format!("{} {}", quick.target.as_deref()?, split_command(input).1)
+        }
+        Some(_) => return None,
+        None => input.to_string(),
+    };
+    let (name, text) = split_command(&command);
+    (hermes_cli_ui::canonical_command(name) == "/prompt").then(|| text.to_string())
+}
+
 /// The columns for text in a message box of `box_width`: without the 2 borders and a column for a
 /// cursor after the last character.
 pub(super) fn input_text_width(box_width: u16) -> usize {
@@ -157,6 +182,31 @@ impl TuiState {
         }
         // The Enter at the end of a paste must not choose what it found.
         self.approvals.composer_filled(read_at);
+    }
+
+    /// The message to send after the editor closes, empty when there is none. A command waits in
+    /// the box for Enter, and a failure keeps `input`, which opened the editor.
+    pub(super) fn edited_prompt(
+        &mut self,
+        app: &App,
+        input: &str,
+        edited: Result<Option<String>, AgentError>,
+    ) -> String {
+        let (kept, notice) = match edited {
+            Ok(Some(text)) if !commands::is_slash_command(&text, Some(&app.config)) => return text,
+            Ok(Some(text)) => (Some(text), "Press Enter to run this command".to_string()),
+            Ok(None) => (None, "Empty prompt; nothing sent.".to_string()),
+            Err(err) => (
+                Some(input.to_string()),
+                format!("Could not open prompt editor: {err}"),
+            ),
+        };
+        if let Some(kept) = kept {
+            self.put_before_message(kept);
+            self.approvals.composer_filled(Instant::now());
+        }
+        self.status_message = notice;
+        String::new()
     }
 
     /// Undoes or redoes the last edit if `key` asks for it. Returns whether it does.

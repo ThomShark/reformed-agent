@@ -333,9 +333,17 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
                                 needs_redraw = true;
                                 continue;
                             }
-                            let input = state.take_message(&mut app);
+                            let mut input = state.take_message(&mut app);
                             state.jump_to_latest();
-                            let draft_saved = persist_tui_composer_draft(&app, &mut state);
+                            let mut draft_saved = persist_tui_composer_draft(&app, &mut state);
+
+                            if let Some(draft) = message_box::editor_draft(&app, &input) {
+                                let edited = tui
+                                    .hand_over(|| commands::compose_prompt_in_editor(&draft))
+                                    .map_err(|e| AgentError::Config(e.to_string()))?;
+                                input = state.edited_prompt(&app, &input, edited);
+                                draft_saved = persist_tui_composer_draft(&app, &mut state);
+                            }
 
                             if !input.is_empty() {
                                 let handled_by_tui =

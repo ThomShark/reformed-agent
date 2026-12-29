@@ -266,6 +266,43 @@ async fn native_tui_handles_pasted_commands_and_restores_the_terminal_on_interru
 }
 
 #[tokio::test]
+async fn native_tui_gives_the_prompt_editor_the_terminal_and_takes_it_back() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let editor = sandbox.path().join("editor.sh");
+    std::fs::write(
+        &editor,
+        "echo editor-ready >/dev/tty\nread -r line </dev/tty\nprintf %s \"$line\" >\"$1\"\n",
+    )
+    .unwrap();
+    let mut command = isolated_pty_command(
+        sandbox.path(),
+        &["--ignore-user-config", "--ignore-rules"],
+        false,
+    );
+    command.env("VISUAL", format!("/bin/sh {}", editor.display()));
+    let (child, mut terminal, initial_flags) = start_command_in_pty(command);
+    let started = read_until(&mut terminal, b"\x1b[?1049h").await;
+    // The Kitty keyboard protocol breaks Ctrl shortcuts on some keyboard layouts.
+    assert!(!started.windows(5).any(|bytes| bytes == b"\x1b[>1u"));
+    terminal
+        .write_all(b"\x1b[200~/prompt draft\x1b[201~\r")
+        .unwrap();
+    let handed_over = read_until(&mut terminal, b"editor-ready").await;
+    assert!(handed_over.windows(8).any(|bytes| bytes == b"\x1b[?1049l"));
+    assert_eq!(terminal_flags(&terminal), initial_flags);
+
+    // The editor gets the keys. A command from it runs only after Enter.
+    terminal.write_all(b"/edited-command\n").unwrap();
+    read_until(&mut terminal, b"\x1b[?1049h").await;
+    assert_ne!(terminal_flags(&terminal), initial_flags);
+    let (ran, _) = read_for(&mut terminal, b"Unknown", Duration::from_secs(1)).await;
+    assert!(!ran, "the edited command ran by itself");
+    terminal.write_all(b"\r").unwrap();
+    read_until(&mut terminal, b"Unknown").await;
+    interrupt_and_check_terminal(child, terminal, initial_flags).await;
+}
+
+#[tokio::test]
 async fn native_tui_redraw_clears_the_screen_and_draws_it_again() {
     let sandbox = tempfile::tempdir().unwrap();
     let (child, mut terminal, initial_flags) = start_in_pty(

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // See LICENSE and NOTICE for copyright notices and Reformed Agent attribution.
 
-use super::message_box::{input_rows, CLEARED_NOTICE, CLEAR_HINT, UNDO_LIMIT};
+use super::message_box::{editor_draft, input_rows, CLEARED_NOTICE, CLEAR_HINT, UNDO_LIMIT};
 
 const NO_KEY: KeyModifiers = KeyModifiers::NONE;
 const CTRL: KeyModifiers = KeyModifiers::CONTROL;
@@ -403,6 +403,72 @@ fn sent_prompts_are_there_after_a_restart() {
     app.remember_input("still sent");
     assert_eq!(app.input_history.last().unwrap(), "still sent");
     assert_eq!(app.history_index, 3);
+}
+
+#[test]
+fn the_editor_opens_for_the_prompt_command_and_its_text_is_sent_or_kept() {
+    if !crate::isolated_test_profile::enter(
+        "tui::tests::the_editor_opens_for_the_prompt_command_and_its_text_is_sent_or_kept",
+    ) {
+        return;
+    }
+    let mut app = app_after(&[]);
+    for (input, draft) in [
+        ("/prompt", Some("")),
+        (" /compose one\n  two", Some("one\n  two")),
+        ("/help", None),
+        ("prompt", None),
+        ("", None),
+    ] {
+        assert_eq!(editor_draft(&app, input).as_deref(), draft, "{input:?}");
+    }
+
+    // Quick commands go first. An alias of /prompt opens the editor too.
+    let mut config = (*app.config).clone();
+    for (name, quick) in [
+        ("prompt", serde_json::json!({"type": "exec", "command": "true"})),
+        ("e", serde_json::json!({"type": "alias", "target": "/prompt Review"})),
+        ("my_edit", serde_json::json!({"type": " Alias ", "target": " /compose "})),
+        ("h", serde_json::json!({"type": "alias", "target": "/help"})),
+        ("blank", serde_json::json!({"type": "alias", "target": " "})),
+        ("none", serde_json::json!({"type": "alias"})),
+    ] {
+        let quick = serde_json::from_value(quick).unwrap();
+        config.quick_commands.insert(name.to_string(), quick);
+    }
+    app.config = std::sync::Arc::new(config);
+    for (input, draft) in [
+        ("/prompt", None),
+        ("/compose", Some("")),
+        ("/E one\ntwo", Some("Review one\ntwo")),
+        ("/my-edit", Some("")),
+        ("/h", None),
+        ("/blank", None),
+        ("/none", None),
+        ("e one", None),
+    ] {
+        assert_eq!(editor_draft(&app, input).as_deref(), draft, "{input:?}");
+    }
+
+    let text = |text: &str| Ok(Some(text.to_string()));
+    let failed = Err(AgentError::Config("no editor".to_string()));
+    for (edited, sent, shown, notice) in [
+        (text("a\nb"), "a\nb", "unsent", ""),
+        (text("/undo"), "", "/undo", "Press Enter to run"),
+        (Ok(None), "", "unsent", "Empty prompt; nothing sent."),
+        (failed, "", "/prompt x", "no editor"),
+    ] {
+        let mut state = box_with("unsent", 6);
+        assert_eq!(state.edited_prompt(&app, "/prompt x", edited), sent);
+        assert_eq!(state.input, shown);
+        assert!(state.status_message.contains(notice));
+        assert_eq!(state.status_message.is_empty(), notice.is_empty());
+        // An Enter meant for the editor does not send what waits, and the unsent text returns.
+        let passes = key_passes(&mut state, KeyCode::Enter, Instant::now());
+        assert_eq!(passes, shown == "unsent");
+        state.take_message(&mut app);
+        assert_eq!(state.input == "unsent", shown != "unsent");
+    }
 }
 
 #[tokio::test]
