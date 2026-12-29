@@ -265,7 +265,10 @@ pub(super) fn intercept(
             if key.code == KeyCode::Esc || is_submit_shortcut(key, &state.input));
         let counts = must_rest
             || state.approvals.typing_restarts_rest
-                && matches!(event, TerminalEvent::Key(_) | TerminalEvent::Paste(_));
+                && matches!(
+                    event,
+                    TerminalEvent::Key(_) | TerminalEvent::Paste(_) | TerminalEvent::Typed(_)
+                );
         let rested = !counts || state.approvals.keys_rested(read_at);
         return (!must_rest || rested).then_some(event);
     }
@@ -277,6 +280,14 @@ pub(super) fn intercept(
         }
         TerminalEvent::Key(key) => {
             state.approvals.on_key(key, read_at);
+            None
+        }
+        // Each character counts as the key that typed it.
+        TerminalEvent::Typed(text) => {
+            for ch in text.chars() {
+                let key = KeyEvent::from(KeyCode::Char(ch));
+                state.approvals.on_key(key, read_at);
+            }
             None
         }
         TerminalEvent::Paste(_) => {

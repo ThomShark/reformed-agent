@@ -31,6 +31,30 @@ fn undo_or_redo(key: &KeyEvent) -> Option<bool> {
     }
 }
 
+/// Joins typed characters that were read together into 1 text. Nobody types them this fast, so
+/// they are a paste on 1 line.
+pub(super) fn join_typed(events: impl Iterator<Item = TerminalEvent>) -> Vec<TerminalEvent> {
+    let typed = |event: &TerminalEvent| match event {
+        TerminalEvent::Key(key) => typed_char(key),
+        _ => None,
+    };
+    let mut joined: Vec<TerminalEvent> = Vec::new();
+    for event in events {
+        if let (Some(ch), Some(last)) = (typed(&event), joined.last_mut()) {
+            if let TerminalEvent::Typed(text) = last {
+                text.push(ch);
+                continue;
+            }
+            if let Some(first) = typed(last) {
+                *last = TerminalEvent::Typed(String::from_iter([first, ch]));
+                continue;
+            }
+        }
+        joined.push(event);
+    }
+    joined
+}
+
 /// The columns for text in a message box of `box_width`: without the 2 borders and a column for a
 /// cursor after the last character.
 pub(super) fn input_text_width(box_width: u16) -> usize {
@@ -112,6 +136,27 @@ impl TuiState {
         self.undo.push(before);
         let excess = self.undo.len().saturating_sub(UNDO_LIMIT);
         self.undo.drain(..excess);
+    }
+
+    /// Adds text whose keys came together, read at `read_at`. In a picker it can only filter, as a
+    /// pasted `d` or digit must not act on an entry.
+    pub(super) fn type_text(&mut self, text: &str, app: &mut App, read_at: Instant) {
+        if let Some(modal) = self.modal.as_mut() {
+            if !matches!(modal.kind, PickerKind::InteractiveQuestion { .. }) {
+                modal.query.push_str(text);
+                modal.refresh_filter();
+            }
+        } else if self.history_search_active {
+            for ch in text.chars() {
+                self.handle_key(KeyEvent::from(KeyCode::Char(ch)), app);
+            }
+        } else {
+            self.insert_paste_at_cursor(text);
+            self.refresh_completions_for_app(Some(app));
+            return;
+        }
+        // The Enter at the end of a paste must not choose what it found.
+        self.approvals.composer_filled(read_at);
     }
 
     /// Undoes or redoes the last edit if `key` asks for it. Returns whether it does.

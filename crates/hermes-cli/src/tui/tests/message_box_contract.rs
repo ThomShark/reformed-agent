@@ -125,6 +125,79 @@ fn undo_and_redo_step_through_the_edits_of_a_message() {
     assert_eq!(state.undo[0].0, "zx");
 }
 
+/// What the interface gets when a Windows console reports `text` as keys without a pause.
+fn console_events(text: &str) -> Vec<TerminalEvent> {
+    let mut keys = text.chars().map(|ch| {
+        let code = match ch {
+            '\r' => KeyCode::Enter,
+            ch => KeyCode::Char(ch),
+        };
+        CrosstermEvent::Key(KeyEvent::from(code))
+    });
+    let (sender, mut events) = mpsc::unbounded_channel();
+    let open = std::sync::atomic::AtomicBool::new(false);
+    let gap = Some(PASTED_KEY_GAP);
+    assert!(forward_terminal_events(&open, |_| keys.next(), gap, &sender));
+    std::iter::from_fn(|| events.try_recv().ok().map(|(event, _)| event)).collect()
+}
+
+#[test]
+fn a_line_pasted_as_keys_only_filters_a_picker() {
+    if !crate::isolated_test_profile::enter(
+        "tui::tests::a_line_pasted_as_keys_only_filters_a_picker",
+    ) {
+        return;
+    }
+    let mut app = app_after(&["old prompt"]);
+    let mut state = TuiState::default();
+    let now = Instant::now();
+    let mut paste = |state: &mut TuiState, line: &str| {
+        let events = console_events(&format!("{line}\r"));
+        let [TerminalEvent::Typed(text), TerminalEvent::Key(enter)] = events.as_slice() else {
+            panic!("a line and Enter");
+        };
+        assert_eq!((text.as_str(), enter.code), (line, KeyCode::Enter));
+        state.type_text(text, &mut app, now);
+        key_passes(state, KeyCode::Enter, now)
+    };
+    let picker = |kind| {
+        let items = ["deepseek", "2nd"].map(|label| PickerItem {
+            label: label.to_string(),
+            detail: String::new(),
+            value: label.to_string(),
+        });
+        PickerModal::new(kind, "Pick", items.to_vec())
+    };
+
+    // On its own, `d` disconnects a provider and a digit chooses an entry.
+    state.open_modal(picker(PickerKind::ModelProvider));
+    assert!(!paste(&mut state, "deep"));
+    let modal = state.modal.as_ref().unwrap();
+    assert_eq!(modal.query, "deep");
+    assert_eq!(modal.selected_item().unwrap().value, "deepseek");
+    let prompt = "Which?".to_string();
+    state.open_modal(picker(PickerKind::InteractiveQuestion { prompt }));
+    assert!(!paste(&mut state, "22"));
+    let modal = state.modal.as_ref().unwrap();
+    assert!(modal.query.is_empty() && modal.selected_filtered == 0);
+    state.close_modal();
+
+    // A search takes it too. Otherwise it goes in the box as 1 edit, and Enter sends it.
+    state.history_search_active = true;
+    assert!(!paste(&mut state, "old"));
+    assert_eq!(state.history_search_query, "old");
+    assert_eq!(state.input, "old prompt");
+    state = TuiState::default();
+    assert!(paste(&mut state, "/mode"));
+    assert_eq!(state.input, "/mode");
+    assert_eq!(state.undo.len(), 1);
+    assert!(state.completions.contains(&"/model".to_string()));
+
+    // A key on its own stays a key.
+    let single = console_events("d");
+    assert!(matches!(single.as_slice(), [TerminalEvent::Key(_)]));
+}
+
 #[test]
 fn long_lines_break_between_words_and_inside_long_ones() {
     for (input, width, expected) in [

@@ -95,9 +95,9 @@ pub(super) fn forward_terminal_events(
             .then(|| poll_and_read(wait))
             .flatten()
     };
-    !next_events(read_within, gap)
+    let events = next_events(read_within, gap).into_iter();
+    !message_box::join_typed(events.filter_map(tui_event))
         .into_iter()
-        .filter_map(tui_event)
         .any(|event| event_sender.send((event, Instant::now())).is_err())
 }
 
@@ -110,6 +110,8 @@ pub(super) enum TerminalEvent {
     Resize,
     Mouse(MouseEvent),
     Paste(String),
+    /// 2 or more typed characters that were read together.
+    Typed(String),
     Shutdown,
 }
 
@@ -292,6 +294,11 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
                         }
                         needs_redraw = true;
                         continue;
+                    }
+                    TerminalEvent::Typed(text) => {
+                        state.type_text(&text, &mut app, read_at);
+                        persist_typed_composer_draft(&app, &mut state);
+                        needs_redraw = true;
                     }
                     TerminalEvent::Key(key) => {
                         if is_ctrl_c(&key) {
