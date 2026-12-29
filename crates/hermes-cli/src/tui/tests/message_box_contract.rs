@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // See LICENSE and NOTICE for copyright notices and Reformed Agent attribution.
 
-use super::message_box::{editor_draft, input_rows, CLEARED_NOTICE, CLEAR_HINT, UNDO_LIMIT};
+use super::message_box::{
+    editor_draft, input_rows, CLEARED_NOTICE, CLEAR_HINT, UNDO_BYTES, UNDO_LIMIT,
+};
 
 const NO_KEY: KeyModifiers = KeyModifiers::NONE;
 const CTRL: KeyModifiers = KeyModifiers::CONTROL;
@@ -123,6 +125,21 @@ fn undo_and_redo_step_through_the_edits_of_a_message() {
     }
     assert_eq!(state.undo.len(), UNDO_LIMIT);
     assert_eq!(state.undo[0].0, "zx");
+
+    // So are those that take too much space, but never the last one.
+    let mut state = TuiState::default();
+    state.insert_paste_at_cursor(&"a".repeat(UNDO_BYTES / 2));
+    for _ in 0..4 {
+        state.insert_paste_at_cursor("b");
+    }
+    assert_eq!(state.undo.len(), 1);
+    state.insert_paste_at_cursor(&"a".repeat(UNDO_BYTES));
+    let whole = state.input.clone();
+    box_press(&mut state, &mut app, KeyCode::Esc, NO_KEY);
+    box_press(&mut state, &mut app, KeyCode::Esc, NO_KEY);
+    assert!(state.input.is_empty() && state.undo.len() == 1);
+    box_press(&mut state, &mut app, undo.0, undo.1);
+    assert!(state.input == whole);
 }
 
 /// What the interface gets when a Windows console reports `text` as keys without a pause.

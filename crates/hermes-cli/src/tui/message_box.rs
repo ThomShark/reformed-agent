@@ -12,6 +12,8 @@ use super::*;
 
 /// How many edits can be undone.
 pub(super) const UNDO_LIMIT: usize = 200;
+/// How much text they can hold. The last edit can be undone whatever its size.
+pub(super) const UNDO_BYTES: usize = 4 * 1024 * 1024;
 
 pub(super) const CLEAR_HINT: &str = "esc again to clear the message";
 pub(super) const CLEARED_NOTICE: &str = "Message cleared. Ctrl+Z brings it back.";
@@ -172,8 +174,15 @@ impl TuiState {
         }
         self.redo.clear();
         self.undo.push(before);
-        let excess = self.undo.len().saturating_sub(UNDO_LIMIT);
-        self.undo.drain(..excess);
+        let mut bytes = 0;
+        let recent = self.undo.iter().rev().take(UNDO_LIMIT);
+        let kept = recent
+            .take_while(|(text, ..)| {
+                bytes += text.len();
+                bytes <= UNDO_BYTES
+            })
+            .count();
+        self.undo.drain(..self.undo.len() - kept.max(1));
     }
 
     /// Adds text that came at once, either as a paste or as keys read together at `read_at`.
