@@ -65,6 +65,7 @@ mod state_part3;
 mod stream;
 mod tab_status;
 mod todo_panel;
+mod workspace;
 
 use backtrack::BacktrackEdit;
 // `self::`, as `core` alone is ambiguous with the standard crate.

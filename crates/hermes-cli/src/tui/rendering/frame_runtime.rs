@@ -246,6 +246,7 @@ pub(in crate::tui) fn draw_frame_now(
         })
         .map_err(|e| AgentError::Config(e.to_string()))?;
     state.approvals.shown(Instant::now());
+    tab.set_title(workspace::tab_title(app, state));
     Ok(())
 }
 

@@ -134,6 +134,7 @@ pub struct TuiState {
     /// Messages typed whilst a reply ran, which wait to be sent.
     pub(super) queued: queued_messages::QueuedMessages,
     pub(super) todos: todo_panel::TodoList,
+    pub(super) workspace: workspace::Workspace,
 }
 
 /// A section of tool output that can be folded/expanded.
@@ -244,6 +245,7 @@ impl Default for TuiState {
             models_usable_from: None,
             queued: queued_messages::QueuedMessages::default(),
             todos: todo_panel::TodoList::default(),
+            workspace: workspace::Workspace::default(),
         }
     }
 }

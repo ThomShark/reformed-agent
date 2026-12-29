@@ -203,20 +203,16 @@ async fn native_tui_sets_and_clears_an_opted_in_tab_without_transcript_text() {
     );
     command.env("HERMES_TUI_TAB_STATUS", "1");
     let (mut child, mut terminal, flags) = start_command_in_pty(command);
-    read_until(
-        &mut terminal,
-        b"\x1b]21337;indicator=#5b5b63;status=Idle;status-color=\x07",
-    )
-    .await;
+    // The title ends with the folder once its reader has answered.
+    let started = read_until(&mut terminal, b"~\x07").await;
+    let idle = b"\x1b]21337;indicator=#5b5b63;status=Idle;status-color=\x07";
+    assert!(started.windows(idle.len()).any(|bytes| bytes == idle));
     terminal.write_all(b"\x03").unwrap();
     let exit = read_until(&mut terminal, b"\x1b[?1049l").await;
-    let clear = b"\x1b]21337;indicator=;status=;status-color=\x07";
+    let clear = b"\x1b]21337;indicator=;status=;status-color=\x07\x1b]0;\x07";
     assert!(exit.windows(clear.len()).any(|bytes| bytes == clear));
-    assert!(timeout(Duration::from_secs(10), child.wait())
-        .await
-        .unwrap()
-        .unwrap()
-        .success());
+    let closed = timeout(Duration::from_secs(10), child.wait()).await;
+    assert!(closed.unwrap().unwrap().success());
     assert_eq!(terminal_flags(&terminal), flags);
 }
 

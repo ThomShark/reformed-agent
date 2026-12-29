@@ -20,6 +20,15 @@ pub(super) fn keep_start(text: &str, width: usize) -> String {
     format!("{}…", &text[..end])
 }
 
+/// `text`, or as much of its end as fits `width` columns with a mark.
+pub(super) fn keep_end(text: &str, width: usize) -> String {
+    if text.width() <= width {
+        return text.to_string();
+    }
+    let kept = fitting(text.chars().rev(), width.saturating_sub(1));
+    format!("…{}", &text[text.len() - kept..])
+}
+
 /// How many bytes of `chars` fit `width` columns.
 fn fitting(chars: impl Iterator<Item = char>, width: usize) -> usize {
     let mut used = 0usize;
@@ -53,5 +62,15 @@ mod tests {
         assert_eq!(keep_start("園芸計画", 7), "園芸計…");
         assert_eq!(keep_start("園芸計画", 6), "園芸…");
         assert_eq!(keep_start("abcd", 0), "…");
+    }
+
+    #[test]
+    fn a_long_path_loses_its_start() {
+        assert_eq!(keep_end("a/b", 3), "a/b");
+        assert_eq!(keep_end("a/bc", 3), "…bc");
+        assert_eq!(keep_end("園芸計画", 8), "園芸計画");
+        assert_eq!(keep_end("園芸計画", 6), "…計画");
+        assert_eq!(keep_end("園芸計画", 5), "…計画");
+        assert_eq!(keep_end("a/bc", 0), "…");
     }
 }
