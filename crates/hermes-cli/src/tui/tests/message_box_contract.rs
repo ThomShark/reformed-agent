@@ -193,6 +193,15 @@ fn a_line_pasted_as_keys_only_filters_a_picker() {
     assert_eq!(state.undo.len(), 1);
     assert!(state.completions.contains(&"/model".to_string()));
 
+    // A paste that was read before a prompt returned to the box does not shorten the rest.
+    state = TuiState::default();
+    let later = now + Duration::from_millis(400);
+    state.approvals.composer_filled(later);
+    state.history_search_active = true;
+    state.type_text("old", &mut app, now);
+    let soon = now + Duration::from_millis(600);
+    assert!(!key_passes(&mut state, KeyCode::Enter, soon));
+
     // A key on its own stays a key.
     let single = console_events("d");
     assert!(matches!(single.as_slice(), [TerminalEvent::Key(_)]));
