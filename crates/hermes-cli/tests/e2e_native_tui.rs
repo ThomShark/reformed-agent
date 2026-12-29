@@ -3,6 +3,8 @@
 
 #![cfg(target_os = "linux")]
 
+#[path = "support/frame_text.rs"]
+mod frame_text;
 #[path = "support/picker_pty.rs"]
 mod picker_pty;
 #[path = "support/session_notes_pty.rs"]
@@ -141,10 +143,7 @@ async fn read_for(terminal: &mut File, expected: &[u8], limit: Duration) -> (boo
                 Ok(0) => return false,
                 Ok(read) => {
                     output.extend_from_slice(&chunk[..read]);
-                    if output
-                        .windows(expected.len())
-                        .any(|window| window == expected)
-                    {
+                    if frame_text::draws(&output, expected) {
                         return true;
                     }
                     if output.len() > 128 * 1024 {
@@ -163,6 +162,17 @@ async fn read_for(terminal: &mut File, expected: &[u8], limit: Duration) -> (boo
     })
     .await;
     (matches!(result, Ok(true)), output)
+}
+
+#[test]
+fn a_frame_draws_a_text_whose_cells_it_partly_skips() {
+    let frame = b"\x1b[12;6H\x1b[1mAmbe\x1b[12;11HEcho\x1b[13;6HDone";
+    assert!(frame_text::draws(frame, b"\x1b[13;6H"));
+    assert!(frame_text::draws(frame, b"AmberEcho"));
+    // Too much of it is skipped, it is something else, or it goes on in another row.
+    for text in ["eXE", "AmberEchoes", "AmbleEcho", "EchoDone"] {
+        assert!(!frame_text::draws(frame, text.as_bytes()), "{text}");
+    }
 }
 
 /// Press Ctrl+C until the interface closes. A press that lands whilst a reply is ending
@@ -1134,13 +1144,9 @@ async fn native_tui_restores_the_selected_sessions_unsent_draft() {
         .unwrap();
     let resumed = read_until(&mut terminal, b"PaperLanternDraft").await;
     let transcript = b"Where is the paper lantern?";
-    assert!(resumed
-        .windows(transcript.len())
-        .any(|bytes| bytes == transcript));
+    assert!(frame_text::draws(&resumed, transcript));
     let other_draft = b"OtherDraft";
-    assert!(!resumed
-        .windows(other_draft.len())
-        .any(|bytes| bytes == other_draft));
+    assert!(!frame_text::draws(&resumed, other_draft));
 
     interrupt_and_check_terminal(child, terminal, initial_flags).await;
     let saved: Value = serde_json::from_slice(&std::fs::read(draft_path).unwrap()).unwrap();
