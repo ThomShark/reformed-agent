@@ -293,7 +293,6 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
             active_agent_task = Some(task);
         }
 
-        forget_redone_times(&mut state, &mut app);
         if needs_redraw {
             draw_frame_now(&mut tui, &mut tab, &app, &mut state)?;
             needs_redraw = false;
