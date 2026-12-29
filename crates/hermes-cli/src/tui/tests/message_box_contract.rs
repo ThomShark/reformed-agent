@@ -501,6 +501,65 @@ async fn leaving_a_picked_prompt_ends_its_edit() {
     assert!(state.backtrack_edit.is_some());
 }
 
+#[tokio::test]
+async fn unsent_text_stays_in_the_session_it_was_typed_in() {
+    if !crate::isolated_test_profile::enter(
+        "tui::tests::unsent_text_stays_in_the_session_it_was_typed_in",
+    ) {
+        return;
+    }
+    let (mut app, _server, _) = queue_app().await;
+    let first = app.session_id.clone();
+    let draft_of = |app: &App, session: &str| {
+        let root = app.state_root.clone();
+        let draft = crate::app::ComposerDraft::new(root, session, String::new());
+        draft.saved().unwrap().unwrap_or_default()
+    };
+    let mut state = TuiState::default();
+    // `/resume` looks for this file.
+    app.persist_session_snapshot(None).unwrap();
+    app.input_history = vec!["/new".to_string()];
+    press_keys(&mut app, &mut state, "half↑⏎").await;
+    assert_eq!(state.input, "");
+    let second = app.session_id.clone();
+    assert_eq!([&first, &second].map(|id| draft_of(&app, id)), ["half", ""]);
+
+    // The other session shows its own draft, or nothing once it has none.
+    app.input_history = vec![format!("/resume {first}")];
+    press_keys(&mut app, &mut state, "late↑⏎").await;
+    assert_eq!((app.session_id.as_str(), state.input.as_str()), (first.as_str(), "half"));
+    assert_eq!([&first, &second].map(|id| draft_of(&app, id)), ["half", "late"]);
+    let root = app.state_root.clone();
+    assert!(crate::app::ComposerDraft::new(root, &second, String::new()).save());
+    app.input_history = vec![format!("/resume {second}")];
+    press_keys(&mut app, &mut state, "↑⏎").await;
+    assert_eq!((app.session_id.as_str(), state.input.as_str()), (second.as_str(), ""));
+    assert_eq!([&first, &second].map(|id| draft_of(&app, id)), ["half", ""]);
+
+    // A draft that only returns to the box is not saved again.
+    let stamp = "2026-01-01T00:00:00Z";
+    let drafts = serde_json::json!({"version": 1, "drafts": [
+        {"session_id": first, "text": "PaperLanternDraft", "updated_at": stamp},
+        {"session_id": "different-session", "text": "OtherDraft", "updated_at": stamp},
+    ]});
+    let store = app.state_root.join("composer-drafts.json");
+    std::fs::write(&store, drafts.to_string()).unwrap();
+    app.input_history = vec![format!("/resume {first}")];
+    press_keys(&mut app, &mut state, "↑⏎").await;
+    assert_eq!(state.input, "PaperLanternDraft");
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&store).unwrap()).unwrap();
+    assert_eq!(saved, drafts);
+
+    // Text that could not be saved stays in the box.
+    std::fs::write(&store, "{").unwrap();
+    app.input_history = vec!["/new".to_string()];
+    let mut state = TuiState::default();
+    press_keys(&mut app, &mut state, "half↑⏎").await;
+    assert!(![first, second].contains(&app.session_id));
+    assert_eq!(state.input, "half");
+}
+
 #[test]
 fn sent_prompts_are_there_after_a_restart() {
     if !crate::isolated_test_profile::enter("tui::tests::sent_prompts_are_there_after_a_restart") {

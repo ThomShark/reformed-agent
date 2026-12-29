@@ -306,6 +306,10 @@ pub(in crate::tui) fn finish_slash_command(
     now: Instant,
 ) {
     let same_session = app.session_id == earlier.session_id;
+    if !same_session && draft_saved {
+        // Unsent text is the draft of the session it was typed in, and of no other.
+        state.replace_unsent_text(String::new());
+    }
     match result {
         Ok(()) => {
             state.finish_processing_cycle("✔ completed in");
@@ -333,8 +337,8 @@ pub(in crate::tui) fn finish_slash_command(
         }
     }
     queued_messages::settle_conversation(app, state, earlier, draft_saved, now);
-    if !same_session && !state.input.is_empty() {
-        // Unsent text that came back in the box is now a draft of this session.
+    if !same_session && !draft_saved && !state.input.is_empty() {
+        // The text could not be saved for its own session, so it is now a draft of this one.
         persist_tui_composer_draft(app, state);
     }
 }
