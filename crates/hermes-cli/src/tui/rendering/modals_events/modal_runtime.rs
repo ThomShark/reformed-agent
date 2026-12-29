@@ -611,9 +611,8 @@ pub(in crate::tui) async fn process_modal_confirm(
             state.status_message = "Interactive answer inserted. Press Enter to send.".to_string();
             state.refresh_completions_for_app(Some(app));
         }
-        PickerKind::Backtrack => {
-            state.backtrack_begin_edit(app, &item.value);
-        }
+        PickerKind::Backtrack => state.backtrack_begin_edit(app, &item.value),
+        PickerKind::SubAgents => {}
     }
     Ok(())
 }

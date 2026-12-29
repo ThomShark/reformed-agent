@@ -251,12 +251,13 @@ pub(in crate::tui) fn render_picker_modal(
             })
             .collect()
     };
-    frame.render_widget(
-        Paragraph::new(Text::from(items))
-            .style(Style::default().bg(colors.status_bar_bg))
-            .wrap(Wrap { trim: true }),
-        rows_area,
-    );
+    let read_only = matches!(modal.kind, PickerKind::SubAgents);
+    let mut rows =
+        Paragraph::new(Text::from(items)).style(Style::default().bg(colors.status_bar_bg));
+    if !read_only {
+        rows = rows.wrap(Wrap { trim: true });
+    }
+    frame.render_widget(rows, rows_area);
 
     let query_line = match &modal.kind {
         PickerKind::InteractiveQuestion { prompt } => {
@@ -288,6 +289,8 @@ pub(in crate::tui) fn render_picker_modal(
         "↑↓ move • PgUp/PgDn page • Space toggle • Enter confirm • Esc close"
     } else if matches!(modal.kind, PickerKind::ModelProvider) {
         "↑↓ move • 1-9/0 quick-pick • d disconnect • Enter select • Esc close"
+    } else if read_only {
+        "↑↓ move • PgUp/PgDn page • Esc close"
     } else {
         "↑↓ move • PgUp/PgDn page • 1-9/0 quick-pick • Enter select • Esc close"
     };

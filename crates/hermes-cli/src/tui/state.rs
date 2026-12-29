@@ -127,6 +127,8 @@ pub struct TuiState {
     pub(super) provider_models: Option<(String, JoinHandle<Vec<String>>)>,
     /// When Enter counts again after a model picker got its models.
     pub(super) models_usable_from: Option<Instant>,
+    /// The sub-agents that the open list of them waits for.
+    pub(super) sub_agent_rows: Option<JoinHandle<Vec<PickerItem>>>,
     /// Messages typed whilst a reply ran, which wait to be sent.
     pub(super) queued: queued_messages::QueuedMessages,
 }
@@ -236,6 +238,7 @@ impl Default for TuiState {
             provider_lists: None,
             provider_models: None,
             models_usable_from: None,
+            sub_agent_rows: None,
             queued: queued_messages::QueuedMessages::default(),
         }
     }

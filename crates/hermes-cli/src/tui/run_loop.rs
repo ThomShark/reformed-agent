@@ -269,6 +269,7 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
         state.draft_saver.tick(Instant::now());
         needs_redraw |= show_provider_lists(&mut state).await;
         needs_redraw |= show_provider_models(&mut state, &app).await;
+        needs_redraw |= sub_agent_list::show(&mut state).await;
         app.command_approval
             .ask_through(Some(approval_sender.clone()));
         tui.set_mouse_capture(app.mouse_enabled())
@@ -734,6 +735,10 @@ pub(super) async fn try_handle_tui_slash_command(
 }
 
 async fn run_tui_slash_command(app: &mut App, state: &mut TuiState, input: &str) -> bool {
+    if sub_agent_list::is_list_command(input) {
+        sub_agent_list::open(state, app);
+        return true;
+    }
     let Some((cmd, args)) = parse_slash_parts(input) else {
         return false;
     };
