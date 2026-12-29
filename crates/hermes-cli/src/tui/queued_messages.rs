@@ -101,6 +101,7 @@ pub(super) fn submit_during_reply(app: &mut App, state: &mut TuiState) {
     }
     state.status_message = status.to_string();
     state.take_message(app);
+    state.forget_edits();
     persist_tui_composer_draft(app, state);
 }
 
@@ -201,6 +202,7 @@ pub(super) fn handle_key(key: KeyEvent, app: &App, state: &mut TuiState) -> bool
         || key.code != KeyCode::Char('x')
         || !state.input.is_empty()
         || state.history_search_active
+        || state.mode == InputMode::Normal
         || state.backtrack_edit.is_some()
     {
         return false;
@@ -209,6 +211,7 @@ pub(super) fn handle_key(key: KeyEvent, app: &App, state: &mut TuiState) -> bool
         return false;
     };
     state.recall(message);
+    state.forget_edits();
     state.status_message = TAKEN_BACK.to_string();
     persist_tui_composer_draft(app, state);
     true
@@ -293,7 +296,7 @@ pub(super) fn settle_conversation(
         (false, false) => NOT_SAVED,
     };
     if same_session || !draft_saved {
-        state.replace_unsent_text(unsent_text(state));
+        state.start_afresh(unsent_text(state));
         state.approvals.composer_filled(now);
     }
     state.queued = QueuedMessages::default();

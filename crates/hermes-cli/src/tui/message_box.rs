@@ -313,13 +313,18 @@ impl TuiState {
         }
     }
 
-    /// Puts `text` in the box and drops all unsent text, which is part of `text` or saved. An undo
-    /// brings it back.
-    pub(super) fn replace_unsent_text(&mut self, text: String) {
-        let before = self.box_text();
+    /// Starts afresh with `text` in the box. All other unsent text is part of `text` or saved.
+    pub(super) fn start_afresh(&mut self, text: String) {
         self.set_aside.unsent.clear();
         self.recall(text);
-        self.remember_edit(before);
+        self.forget_edits();
+    }
+
+    /// Makes the box as it is now the oldest one that an undo can reach. Undo covers only the
+    /// user's own edits, so it must not cross a change of session or a move to or from the queue.
+    pub(super) fn forget_edits(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
     }
 
     /// Puts unsent text in the box and sets aside what was there.

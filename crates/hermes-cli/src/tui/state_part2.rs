@@ -109,7 +109,7 @@ impl TuiState {
         if key.code != crossterm::event::KeyCode::Esc || self.mode != InputMode::Insert {
             self.unprime_esc();
         }
-        if self.handle_undo_key(&key, app) {
+        if self.handle_undo_key(&key, app) || queued_messages::handle_key(key, app, self) {
             return false;
         }
         let before = self.box_text();
@@ -156,7 +156,7 @@ impl TuiState {
     fn handle_insert_key(&mut self, key: KeyEvent, app: &mut App) -> bool {
         use crossterm::event::{KeyCode, KeyModifiers};
         let mods = key.modifiers;
-        if self.handle_insert_control_chord(key) || queued_messages::handle_key(key, app, self) {
+        if self.handle_insert_control_chord(key) {
             return false;
         }
         let completion_nav_active = commands::is_slash_command(&self.input, None)

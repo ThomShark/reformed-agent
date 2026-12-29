@@ -270,6 +270,7 @@ pub(in crate::tui) fn restore_tui_composer_draft(app: &App, state: &mut TuiState
     match app.load_current_composer_draft() {
         Ok(Some(draft)) if !draft.trim().is_empty() => {
             state.put_before_message(draft);
+            state.forget_edits();
             state.refresh_completions_for_app(Some(app));
             state.status_message = "Restored unsent composer draft for this session.".to_string();
             true
@@ -308,7 +309,7 @@ pub(in crate::tui) fn finish_slash_command(
     let same_session = app.session_id == earlier.session_id;
     if !same_session && draft_saved {
         // Unsent text is the draft of the session it was typed in, and of no other.
-        state.replace_unsent_text(String::new());
+        state.start_afresh(String::new());
     }
     match result {
         Ok(()) => {

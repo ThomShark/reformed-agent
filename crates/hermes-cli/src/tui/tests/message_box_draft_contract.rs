@@ -98,7 +98,7 @@ fn sending_an_earlier_prompt_gives_the_unsent_text_back() {
 }
 
 /// Presses `keys` as the interface does and gives the messages that were sent. A command runs.
-/// `^` holds Ctrl for the next key, and `↑ ↓ ← ⎋ ⏎` are the keys they show.
+/// `^` holds Ctrl for the next key, and `↑ ↓ ⎋ ⏎` are the keys they show.
 async fn press_keys(app: &mut App, state: &mut TuiState, keys: &str) -> Vec<String> {
     let mut sent = Vec::new();
     let mut keys = keys.chars();
@@ -107,7 +107,6 @@ async fn press_keys(app: &mut App, state: &mut TuiState, keys: &str) -> Vec<Stri
             '^' => KeyEvent::new(KeyCode::Char(keys.next().unwrap()), CTRL),
             '↑' => KeyEvent::from(KeyCode::Up),
             '↓' => KeyEvent::from(KeyCode::Down),
-            '←' => KeyEvent::from(KeyCode::Left),
             '⎋' => KeyEvent::from(KeyCode::Esc),
             '⏎' => KeyEvent::from(KeyCode::Enter),
             ch => KeyEvent::from(KeyCode::Char(ch)),
@@ -235,19 +234,29 @@ async fn unsent_text_stays_in_the_session_it_was_typed_in() {
         draft.saved().unwrap().unwrap_or_default()
     };
     let mut state = TuiState::default();
+    // No undo or redo may cross a change of session or empty a draft that has just returned.
+    let undo = "^z^z^z^y^y^y";
     // `/resume` looks for this file.
     app.persist_session_snapshot(None).unwrap();
     app.input_history = vec!["/new".to_string()];
-    press_keys(&mut app, &mut state, "half↑⏎").await;
+    press_keys(&mut app, &mut state, &format!("half↑⏎{undo}↓")).await;
     assert_eq!(state.input, "");
     let second = app.session_id.clone();
     assert_eq!([&first, &second].map(|id| draft_of(&app, id)), ["half", ""]);
 
     // The other session shows its own draft, or nothing once it has none.
     app.input_history = vec![format!("/resume {first}")];
-    press_keys(&mut app, &mut state, "late↑⏎").await;
+    press_keys(&mut app, &mut state, &format!("late↑⏎{undo}↓")).await;
     assert_eq!((app.session_id.as_str(), state.input.as_str()), (first.as_str(), "half"));
     assert_eq!([&first, &second].map(|id| draft_of(&app, id)), ["half", "late"]);
+    // The restored draft is where undo starts, here and after a restart.
+    press_keys(&mut app, &mut state, "!^z^z").await;
+    assert_eq!(draft_of(&app, &first), "half");
+    let mut restarted = TuiState::default();
+    assert!(restore_tui_composer_draft(&app, &mut restarted));
+    press_keys(&mut app, &mut restarted, &format!("{undo}!")).await;
+    assert_eq!([&first, &second].map(|id| draft_of(&app, id)), ["half!", "late"]);
+    press_keys(&mut app, &mut restarted, "^z").await;
     let root = app.state_root.clone();
     assert!(crate::app::ComposerDraft::new(root, &second, String::new()).save());
     app.input_history = vec![format!("/resume {second}")];
@@ -315,4 +324,39 @@ async fn unsent_text_survives_a_queued_prompt_a_command_and_a_restart() {
     assert!(draft.ends_with("half\n\none"), "{draft}");
     assert_eq!(state.take_message(&mut app), "one");
     assert_eq!(state.input, "half");
+}
+
+#[tokio::test]
+async fn undo_leaves_the_queue_alone() {
+    if !crate::isolated_test_profile::enter("tui::tests::undo_leaves_the_queue_alone") {
+        return;
+    }
+    let (mut app, _server, _) = queue_app().await;
+    app.input_history = vec!["old".to_string()];
+    for (keys, waits, shown, draft) in [
+        ("msg⏎^z", 1, "", "msg"),
+        ("msg⏎^z⏎", 1, "", "msg"),
+        ("msg⏎^x^z", 0, "msg", "msg"),
+        ("msg⏎^x^z^y!^z", 0, "msg", "msg"),
+        // Text that was set aside stays there.
+        ("half↑⏎^z", 1, "half", "old\n\nhalf"),
+        ("half↑⏎↑^u^x^z↓", 0, "half", "old\n\nhalf"),
+    ] {
+        let mut state = TuiState::default();
+        state.begin_processing_cycle("fixture");
+        press_keys(&mut app, &mut state, keys).await;
+        let waiting = format!("{waits} waiting");
+        assert_eq!(queue_shows(&state, &waiting), waits > 0, "{keys}");
+        assert_eq!(state.input, shown, "{keys}");
+        assert_eq!(queue_draft(&app).as_deref(), Some(draft), "{keys}");
+    }
+
+    // Messages that a command gives back do not leave the box again.
+    let mut state = TuiState::default();
+    state.begin_processing_cycle("fixture");
+    press_keys(&mut app, &mut state, "msg⏎").await;
+    state.finish_processing_cycle("done");
+    press_keys(&mut app, &mut state, "/reset⏎^z^z").await;
+    assert_eq!(state.input, "msg");
+    assert_eq!(queue_draft(&app).as_deref(), Some("msg"));
 }
