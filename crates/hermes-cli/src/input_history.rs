@@ -43,6 +43,9 @@ pub(crate) fn save(path: &Path, prompt: &str) -> io::Result<()> {
     if prompt.len() > MAX_PROMPT_BYTES || may_hold_credential(prompt) {
         return Ok(());
     }
+    // Held until the file is replaced, so that 2 chats cannot drop each other's prompt.
+    let _lock = hermes_config::loader::lock_for_update(path)
+        .map_err(|err| io::Error::other(err.to_string()))?;
     let mut prompts = load(path)?;
     if prompts.last().is_some_and(|last| last == prompt) {
         return Ok(());
@@ -112,6 +115,23 @@ mod tests {
             let mode = std::fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn chats_that_save_together_keep_every_prompt() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join(FILE_NAME);
+        std::thread::scope(|scope| {
+            for chat in 0..4 {
+                let path = &path;
+                scope.spawn(move || {
+                    for prompt in 0..10 {
+                        save(path, &format!("{chat} {prompt}")).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(load(&path).unwrap().len(), 40);
     }
 
     #[test]
