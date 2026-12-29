@@ -513,6 +513,8 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
     drop(tab);
     tui.restore()
         .map_err(|e| AgentError::Config(e.to_string()))?;
+    // The terminal may be gone by now.
+    let _ = write!(std::io::stdout(), "{}", session_notes::resume_hint(&app));
 
     Ok(())
 }

@@ -58,6 +58,7 @@ mod message_box;
 mod queued_messages;
 mod rendering;
 mod run_loop;
+mod session_notes;
 mod state;
 mod state_part2;
 mod state_part3;
