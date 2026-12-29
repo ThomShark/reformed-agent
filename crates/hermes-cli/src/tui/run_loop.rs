@@ -187,6 +187,7 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
         ..TuiState::default()
     };
     restore_tui_composer_draft(&app, &mut state);
+    app.load_input_history();
     let mut last_jobs_refresh = Instant::now()
         .checked_sub(Duration::from_secs(2))
         .unwrap_or_else(Instant::now);
@@ -577,8 +578,7 @@ pub(super) fn keep_managed_prompt(app: &mut App, state: &mut TuiState) {
         // The copy that failed took the image hint of this prompt with it.
         let message = app.prepare_user_message(&prompt);
         app.messages.push(Message::user(message));
-        app.input_history.push(prompt);
-        app.history_index = app.input_history.len();
+        app.remember_input(&prompt);
         app.abandon_quorum_turn();
     }
 }
@@ -868,14 +868,13 @@ pub(super) fn spawn_tui_direct_agent_turn(
     trimmed: &str,
     stream_tx: mpsc::UnboundedSender<Event>,
 ) -> Option<JoinHandle<()>> {
+    app.remember_input(trimmed);
     if let Err(err) = app.check_tool_snapshot_sync(true) {
         state.status_message = format!("Error: {err}");
         state.push_activity(format!("✖ {err}"));
         app.push_ui_assistant(format!("Error: {err}"));
         return None;
     }
-    app.input_history.push(trimmed.to_string());
-    app.history_index = app.input_history.len();
     let user_message = app.prepare_user_message(trimmed);
     app.messages.push(Message::user(user_message));
 

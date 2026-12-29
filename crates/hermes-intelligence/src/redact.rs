@@ -430,10 +430,17 @@ fn redact_builtin_text(text: &str) -> String {
     if text.is_empty() {
         return String::new();
     }
+    redact_pii_patterns(&redact_credentials(text))
+}
+
+fn redact_credentials(text: &str) -> String {
     let masked = hermes_core::secret_values::mask(text);
-    let step1 = redact_credential_patterns(&masked);
-    let step2 = redact_url_and_config_patterns(&step1);
-    redact_pii_patterns(&step2)
+    redact_url_and_config_patterns(&redact_credential_patterns(&masked))
+}
+
+/// Whether the default Hermes policy masks a credential in `text`. Personal data does not count.
+pub fn holds_credential(text: &str) -> bool {
+    redact_credentials(text) != text
 }
 
 /// Apply the default Hermes secret redaction policy to text.

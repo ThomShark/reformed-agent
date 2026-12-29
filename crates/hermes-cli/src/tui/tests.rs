@@ -2165,7 +2165,8 @@ mod tests {
             app.ui_messages
         );
         assert!(app.messages.is_empty());
-        assert!(app.input_history.is_empty());
+        // The box is empty by now, so Up must bring the prompt back.
+        assert_eq!(app.input_history, ["hello"]);
         assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 

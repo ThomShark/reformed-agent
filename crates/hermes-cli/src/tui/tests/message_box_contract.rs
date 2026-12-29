@@ -211,6 +211,38 @@ fn sending_an_earlier_prompt_gives_the_unsent_text_back() {
     assert!(state.input.is_empty());
 }
 
+#[test]
+fn sent_prompts_are_there_after_a_restart() {
+    if !crate::isolated_test_profile::enter("tui::tests::sent_prompts_are_there_after_a_restart") {
+        return;
+    }
+    let mut app = app_after(&[]);
+    let path = app.state_root.join(crate::input_history::FILE_NAME);
+
+    // Without the full screen, prompts are not saved.
+    app.remember_input("scripted");
+    assert!(!path.exists());
+    let (sender, _events) = mpsc::unbounded_channel();
+    app.set_stream_handle(Some(StreamHandle::from(sender)));
+    for prompt in ["typed\nprompt", "typed\nprompt"] {
+        app.remember_input(prompt);
+        assert_eq!(app.input_history, ["scripted", "typed\nprompt"]);
+    }
+
+    app.input_history = vec!["this session".to_string()];
+    app.load_input_history();
+    assert_eq!(app.input_history, ["typed\nprompt", "this session"]);
+    assert_eq!(app.history_index, 2);
+
+    // A history that cannot be read or saved stops nothing.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    app.load_input_history();
+    app.remember_input("still sent");
+    assert_eq!(app.input_history.last().unwrap(), "still sent");
+    assert_eq!(app.history_index, 3);
+}
+
 #[tokio::test]
 async fn unsent_text_survives_a_queued_prompt_a_command_and_a_restart() {
     if !crate::isolated_test_profile::enter(

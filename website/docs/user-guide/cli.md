@@ -186,6 +186,10 @@ Then type `/personality pirate`.
 
 Press `Ctrl+J` to add a line. `Shift+Enter` works too where the terminal reports it apart from `Enter`. You can also paste text with several lines.
 
+### Earlier Prompts
+
+`↑` and `Ctrl+R` also find prompts from earlier chats. The last 1,000 prompts are kept in `.hermes_history` in the profile's folder, which only your user account can read. A prompt over 16 KB, a prompt in which a key or password is recognised and a command that names a credential are not saved there. `/new` and `/reset` clear the list of the running chat, not the file. Delete the file to forget the prompts.
+
 ### Shift+Enter compatibility
 
 Most terminals send the same byte for `Enter` and `Shift+Enter`, so `Shift+Enter` sends the message there. `Ctrl+J` adds a line in every terminal.
