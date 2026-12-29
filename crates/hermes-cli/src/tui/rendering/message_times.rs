@@ -7,17 +7,24 @@ use jiff::{civil::Date, tz::TimeZone, Timestamp};
 
 use super::*;
 
-/// What tells one shown message from another: who wrote it, its text and the call it answers. A
-/// system message is not shown.
-pub(in crate::tui) fn message_time_keys(messages: &[Message]) -> Vec<u64> {
+/// What tells one shown message from another: who wrote it, and its text and calls. The agent can
+/// shorten a tool's result later, so only the call it answers counts.
+pub(in crate::tui) type MessageKey = (u8, u64);
+
+const USER: u8 = hermes_core::MessageRole::User as u8;
+
+/// The keys of the messages that are shown, which system messages are not.
+pub(in crate::tui) fn message_time_keys(messages: &[Message]) -> Vec<MessageKey> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     messages
         .iter()
         .filter(|msg| msg.role != hermes_core::MessageRole::System)
         .map(|msg| {
+            let text = msg.content.as_ref().filter(|_| msg.tool_call_id.is_none());
+            let calls = msg.tool_calls.iter().flatten().map(|call| &call.id);
             let mut hasher = DefaultHasher::new();
-            (msg.role as u8, &msg.content, &msg.tool_call_id).hash(&mut hasher);
-            hasher.finish()
+            (text, &msg.tool_call_id, calls.collect::<Vec<_>>()).hash(&mut hasher);
+            (msg.role as u8, hasher.finish())
         })
         .collect()
 }
@@ -47,11 +54,11 @@ pub(in crate::tui) fn start_day(state: &mut TuiState, today: Date) -> bool {
 /// change a time could belong to another message, so new messages get none and neither does one
 /// with an equal further on in `before`: either of the two may be the one that is left.
 fn carry_times(
-    before: &[(u64, Option<Timestamp>)],
+    before: &[(MessageKey, Option<Timestamp>)],
     kept: usize,
-    now: Vec<u64>,
+    now: Vec<MessageKey>,
     arrived: Option<Timestamp>,
-) -> Vec<(u64, Option<Timestamp>)> {
+) -> Vec<(MessageKey, Option<Timestamp>)> {
     let same = before
         .iter()
         .zip(&now)
@@ -73,8 +80,21 @@ fn carry_times(
         .collect()
 }
 
+/// The agent can add to the prompt it was sent, such as the text of an `@file`. It is still the same
+/// message, so give it the key it has now. If the old text is also there, it was not changed.
+fn follow_the_last_prompt(before: &mut [(MessageKey, Option<Timestamp>)], now: &[MessageKey]) {
+    let last = before.iter().rposition(|(key, _)| key.0 == USER);
+    let Some((at, new)) = last.and_then(|at| Some((at, now.get(at)?))) else {
+        return;
+    };
+    if new.0 == USER && !now.contains(&before[at].0) {
+        before[at].0 = *new;
+    }
+}
+
 pub(in crate::tui) fn stamp_new_messages(state: &mut TuiState, transcript: &[Message]) {
     let keys = message_time_keys(transcript);
+    follow_the_last_prompt(&mut state.message_times, &keys);
     let arrived = Some(Timestamp::now());
     state.message_times = carry_times(&state.message_times, usize::MAX, keys, arrived);
 }

@@ -85,7 +85,7 @@ pub struct TuiState {
     /// Expand state for tool cards by transcript key.
     pub(super) expanded_tool_cards: HashSet<String>,
     /// The key and time of each shown message, in order. The time is missing when not known.
-    pub(super) message_times: Vec<(u64, Option<jiff::Timestamp>)>,
+    pub(super) message_times: Vec<(MessageKey, Option<jiff::Timestamp>)>,
     /// The day whose messages show no date.
     pub(super) labels_day: jiff::civil::Date,
     /// Animation frame index for companion pet rendering.

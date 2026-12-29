@@ -138,6 +138,8 @@ pub(crate) fn draw_slash_command_frame(
     input: &str,
     draw: impl FnOnce(&App, &mut TuiState) -> Result<(), AgentError>,
 ) -> Result<Option<String>, AgentError> {
+    // Before the command runs, which can take minutes.
+    app.push_ui_user(input.trim());
     let key = crate::billing::prepare_tui_charge_key(input);
     if let Some(key) = &key {
         app.push_ui_assistant(format!("Billing charge idempotency key: {key}"));

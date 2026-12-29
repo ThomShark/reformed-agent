@@ -22,9 +22,16 @@ impl App {
     /// A slash command, as `commands::is_slash_command` defines it, is run.
     /// Any other text is sent as a user message to the agent.
     pub async fn handle_input(&mut self, input: &str) -> Result<(), AgentError> {
+        let line = input.trim();
+        if self.stream_handle.is_some()
+            && crate::commands::is_slash_command(line, Some(&self.config))
+        {
+            self.push_ui_user(line);
+        }
         self.handle_input_with_charge_key(input, None).await
     }
 
+    /// `handle_input` for a command line that the chat already shows.
     pub(crate) async fn handle_input_with_charge_key(
         &mut self,
         input: &str,
@@ -38,9 +45,6 @@ impl App {
         self.remember_input(trimmed);
 
         if crate::commands::is_slash_command(trimmed, Some(&self.config)) {
-            if self.stream_handle.is_some() {
-                self.push_ui_user(trimmed);
-            }
             // Parse the slash command and its arguments
             let parts: Vec<&str> = trimmed.splitn(2, char::is_whitespace).collect();
             let cmd = parts[0];
@@ -113,6 +117,7 @@ impl App {
         );
         self.session_id = Uuid::new_v4().to_string();
         self.notify_memory_session_switch(&self.session_id, &old_session_id, false);
+        self.history_redone_from = Some(0);
         self.messages.clear();
         self.ui_messages.clear();
         self.last_usage = None;
@@ -141,6 +146,7 @@ impl App {
         let continuation_notice = format_reset_continuation_notice(&self.state_root, &session_id);
         self.invoke_session_lifecycle_hook(HookType::OnSessionFinalize, &session_id);
         self.notify_memory_session_switch(&session_id, "", true);
+        self.history_redone_from = Some(0);
         self.messages.clear();
         // An empty conversation lifts any automatic-compaction pause.
         self.agent.refill_watch().reset();

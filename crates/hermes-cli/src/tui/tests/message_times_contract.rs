@@ -169,9 +169,90 @@ fn times_stay_with_their_message_or_go() {
         Message::assistant("a"),
         Message::tool_result("1", "a"),
         Message::tool_result("2", "a"),
+        calling("1"),
+        calling("2"),
     ]);
     assert_eq!(keys[0], key(&"a"));
-    assert_eq!(keys.iter().collect::<HashSet<_>>().len(), 4);
+    assert_eq!(keys.iter().collect::<HashSet<_>>().len(), 6);
+}
+
+/// A message with no text that calls a tool.
+fn calling(id: &str) -> Message {
+    let call = serde_json::json!({"id": id, "name": "read_file", "arguments": "{}"});
+    Message::assistant_with_tool_calls(None, vec![serde_json::from_value(call).unwrap()])
+}
+
+#[test]
+fn a_message_that_the_agent_changed_keeps_its_time() {
+    // The times after `before`, with 1, 2 and so on, becomes `now`.
+    let times = |before: &[Message], now: &[Message]| {
+        let mut state = TuiState::default();
+        stamp_new_messages(&mut state, before);
+        for (row, n) in state.message_times.iter_mut().zip(1..) {
+            row.1 = second(n);
+        }
+        stamp_new_messages(&mut state, now);
+        shown_times(&state)
+    };
+    let user = |text: &str| Message::user(text);
+    let reply = |text: &str| Message::assistant(text);
+
+    // The text of a file goes into the prompt that names it.
+    let sent = [
+        user("hi"),
+        reply("Hi."),
+        user("Explain @file:a.rs"),
+        reply("note"),
+    ];
+    let mut done = sent.to_vec();
+    done[2] = user("Explain fn a() {}");
+    done.push(reply("It does nothing."));
+    assert_eq!(times(&sent, &done), ["1", "2", "3", "4", "now"]);
+
+    // A result that is shortened later.
+    let result = |text: &str| Message::tool_result("1", text);
+    let read = [
+        user("read it"),
+        calling("1"),
+        result("a long text"),
+        reply("Read."),
+    ];
+    let mut next = read.to_vec();
+    next[2] = result("a long…");
+    next.push(user("next"));
+    assert_eq!(times(&read, &next), ["1", "2", "3", "4", "now"]);
+
+    // A summary is not the prompt that stood in its place.
+    let long = [user("hi"), reply("Hi."), user("go on")];
+    let short = [user("hi"), reply("Hi."), user("summary"), user("go on")];
+    assert_eq!(times(&long, &short), ["1", "2", "", ""]);
+    assert_eq!(
+        times(&long, &[user("hi"), reply("Hi."), reply("summary")]),
+        ["1", "2", ""]
+    );
+    assert_eq!(times(&long, &long[..1]), ["1"]);
+}
+
+#[test]
+fn a_new_or_reset_chat_shows_no_time_of_the_old_one() {
+    if !crate::isolated_test_profile::enter(
+        "tui::rendering::message_times::tests::a_new_or_reset_chat_shows_no_time_of_the_old_one",
+    ) {
+        return;
+    }
+    let mut app = build_test_app(&hermes_config::hermes_home());
+    for start_again in [App::reset_session, App::new_session] {
+        app.messages.clear();
+        app.push_ui_assistant("[Started again]");
+        app.messages = turn("run it").to_vec();
+        let mut state = drawn_with(&app, 3);
+        start_again(&mut app);
+        app.push_ui_assistant("[Started again]");
+        forget_redone_times(&mut state, &mut app);
+        draw(&app, &mut state);
+        assert_eq!(shown_times(&state), [""]);
+        app.ui_messages.clear();
+    }
 }
 
 #[test]
