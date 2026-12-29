@@ -484,16 +484,32 @@ async fn native_tui_refreshes_activity_counts_without_keyboard_input() {
     std::fs::create_dir_all(&jobs).unwrap();
     std::fs::write(jobs.join("finished.json"), r#"{"status":"completed"}"#).unwrap();
     std::fs::write(jobs.join("active.json"), r#"{"status":"running"}"#).unwrap();
-    let (child, mut terminal, initial_flags) = start_in_pty(
-        sandbox.path(),
-        &["--ignore-user-config", "--ignore-rules"],
-        false,
-    );
+    let sessions = home.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let chat = json!({
+        "session_info": {"session_id": "fixture-parent"},
+        "messages": [{"role": "User", "content": "Check the fixtures"}]
+    });
+    let saved = sessions.join("session_fixture-parent.json");
+    std::fs::write(saved, chat.to_string()).unwrap();
+    let args = ["--ignore-user-config", "--ignore-rules", "resume"];
+    let args = [&args[..], &["fixture-parent"]].concat();
+    let (child, mut terminal, initial_flags) = start_in_pty(sandbox.path(), &args, false);
     read_until(&mut terminal, b"bg:1").await;
     let subagents = home.join("subagents");
     std::fs::create_dir_all(&subagents).unwrap();
-    std::fs::write(subagents.join("active.json"), r#"{"status":"started"}"#).unwrap();
+    let record = json!({
+        "sub_agent_id": "fixture", "parent_session_id": "fixture-parent", "status": "started",
+        "task": "Compare 2 ledgers", "started_at": jiff::Timestamp::now().to_string(),
+        "depth": 1, "max_depth": 2, "total_turns": 0, "delivered": false
+    });
+    std::fs::write(subagents.join("active.json"), record.to_string()).unwrap();
     read_until(&mut terminal, "⛓:1".as_bytes()).await;
+    let list = b"\x1b[200~/agents\x1b[201~\r";
+    terminal.write_all(list).unwrap();
+    read_until(&mut terminal, b"Compare 2 ledgers").await;
+    terminal.write_all(b"\x1b").unwrap();
+    read_until(&mut terminal, b"Picker").await;
     interrupt_and_check_terminal(child, terminal, initial_flags).await;
 }
 
