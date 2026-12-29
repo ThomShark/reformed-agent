@@ -55,6 +55,7 @@ mod backtrack;
 mod core;
 mod draft_saver;
 mod message_box;
+mod one_line;
 mod queued_messages;
 mod rendering;
 mod run_loop;
@@ -63,6 +64,7 @@ mod state_part2;
 mod state_part3;
 mod stream;
 mod tab_status;
+mod todo_panel;
 
 use backtrack::BacktrackEdit;
 // `self::`, as `core` alone is ambiguous with the standard crate.

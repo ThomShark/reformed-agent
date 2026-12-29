@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: MIT
+// See LICENSE and NOTICE for copyright notices and Reformed Agent attribution.
+
+//! The agent's to-do list, shown above the message box.
+
+use serde_json::Value;
+
+use super::one_line::{keep_start, plain};
+use super::*;
+use crate::theme::RatatuiColors;
+
+const MAX_ITEMS_SHOWN: usize = 6;
+/// More than most screens show. A title can be very long.
+const MAX_TITLE_COLS: usize = 200;
+/// The rows that the conversation keeps, with its borders, before the list gets any.
+const CONVERSATION_ROWS: u16 = 10;
+
+struct TodoItem {
+    id: String,
+    title: String,
+    /// How far the item is, as shown between its brackets.
+    mark: char,
+}
+
+impl TodoItem {
+    fn is_closed(&self) -> bool {
+        matches!(self.mark, 'x' | '-')
+    }
+}
+
+/// The items that this session's calls of the `todo` tool have shown.
+#[derive(Default)]
+pub(super) struct TodoList {
+    session: String,
+    items: Vec<TodoItem>,
+    /// The arguments of updates that have not succeeded yet. A result names only the item.
+    updates: Vec<Value>,
+}
+
+impl TodoList {
+    /// Takes in a call of the tool, or its result. Other events have no `todo`.
+    pub(super) fn on_event(&mut self, event: &Value) {
+        let todo = &event["todo"];
+        if event["ui_event"] == "tool_start" {
+            if todo["action"] == "update" {
+                self.updates.push(todo.clone());
+            }
+        } else if let Some(items) = todo["todos"].as_array() {
+            items.iter().for_each(|item| self.put(item));
+        } else if todo["action"] == "updated" {
+            let (done, waiting) = std::mem::take(&mut self.updates)
+                .into_iter()
+                .partition::<Vec<_>, _>(|update| update["id"] == todo["id"]);
+            self.updates = waiting;
+            done.iter().for_each(|update| self.put(update));
+        } else {
+            self.put(todo);
+        }
+    }
+
+    /// Changes the item that has the same `id`, or adds it.
+    fn put(&mut self, item: &Value) {
+        let Some(id) = item["id"].as_str() else {
+            return;
+        };
+        let title = item["title"]
+            .as_str()
+            .map(|title| keep_start(&plain(title), MAX_TITLE_COLS))
+            .filter(|title| !title.is_empty());
+        // The result of a new item has the status `ok`.
+        let status = item["status"].as_str().filter(|status| *status != "ok");
+        let mark = status.map(|status| match status {
+            "completed" => 'x',
+            "cancelled" => '-',
+            "in_progress" => '>',
+            _ => ' ',
+        });
+        if let Some(known) = self.items.iter_mut().find(|known| known.id == id) {
+            if let Some(title) = title {
+                known.title = title;
+            }
+            known.mark = mark.unwrap_or(known.mark);
+        } else if let Some(title) = title {
+            self.items.push(TodoItem {
+                id: id.to_string(),
+                title,
+                mark: mark.unwrap_or(' '),
+            });
+        }
+    }
+
+    /// A finished list goes when the next turn starts.
+    pub(super) fn turn_started(&mut self) {
+        self.updates.clear();
+        if self.items.iter().all(TodoItem::is_closed) {
+            self.items.clear();
+        }
+    }
+
+    /// Drops the list of another session. One that gets a new ID during a turn is the same session.
+    fn enter(&mut self, session: &str, working: bool) {
+        if self.session != session {
+            if !working {
+                *self = Self::default();
+            }
+            self.session = session.to_string();
+        }
+    }
+
+    /// At most `rows` lines: the items in work whilst a turn runs, else only a count.
+    fn lines(&self, working: bool, rows: usize) -> Vec<String> {
+        let total = self.items.len();
+        if total == 0 || rows == 0 {
+            return Vec::new();
+        }
+        let done = self.items.iter().filter(|item| item.is_closed()).count();
+        if !working {
+            let mut line = format!(" ▸ To-do ({done}/{total})");
+            if done < total {
+                line.push_str(&format!(" · {} still pending", total - done));
+            }
+            return vec![line];
+        }
+        let room = MAX_ITEMS_SHOWN.min(rows - 1);
+        let first_open = self.items.iter().position(|item| !item.is_closed());
+        // The first open item stays in view, below the last closed one if there is room for both.
+        let start = first_open
+            .unwrap_or(total)
+            .saturating_sub(usize::from(room > 1))
+            .min(total.saturating_sub(room));
+        let shown = self.items.iter().skip(start).take(room);
+        let items = shown.map(|item| format!("   [{}] {}", item.mark, item.title));
+        std::iter::once(format!(" ▾ To-do ({done}/{total})"))
+            .chain(items)
+            .collect()
+    }
+}
+
+/// Draws the list at the foot of `area` and returns what is left for the conversation.
+pub(super) fn render(
+    frame: &mut Frame,
+    app: &App,
+    state: &mut TuiState,
+    area: Rect,
+    colors: &RatatuiColors,
+) -> Rect {
+    state.todos.enter(&app.session_id, state.processing);
+    let rows = usize::from(area.height.saturating_sub(CONVERSATION_ROWS));
+    let lines = state.todos.lines(state.processing, rows);
+    let constraints = [Constraint::Min(0), Constraint::Length(lines.len() as u16)];
+    let [conversation, panel] = Layout::vertical(constraints).areas(area);
+    let width = usize::from(panel.width);
+    let lines = lines.iter().map(|line| Line::from(keep_start(line, width)));
+    let style = Style::default()
+        .fg(colors.status_bar_text)
+        .bg(colors.background);
+    let list = Paragraph::new(lines.collect::<Vec<_>>()).style(style);
+    frame.render_widget(list, panel);
+    conversation
+}
+
+#[cfg(test)]
+#[path = "tests/todo_panel_contract.rs"]
+mod tests;

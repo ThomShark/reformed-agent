@@ -64,6 +64,9 @@ use crate::tui::StreamHandle;
 mod command_approval;
 pub(crate) use command_approval::{ApprovalRequest, CommandApproval};
 mod session_rows;
+#[cfg(test)]
+#[path = "app/tests/todo_stream.rs"]
+mod todo_stream_tests;
 pub use session_rows::messages_from_rows;
 pub(crate) use session_rows::paired_tool_rows;
 

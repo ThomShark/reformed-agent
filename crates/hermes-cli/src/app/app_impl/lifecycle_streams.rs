@@ -23,25 +23,27 @@ impl App {
             })),
             on_tool_start: Some(Box::new(move |tool: &str, args: &Value| {
                 let arg_preview = App::preview_for_status(&args.to_string(), 140);
-                App::push_stream_extra_event(
-                    &tool_start_shared,
-                    serde_json::json!({
-                        "ui_event": "tool_start",
-                        "tool": tool,
-                        "args_preview": arg_preview,
-                    }),
-                );
+                let mut event = serde_json::json!({
+                    "ui_event": "tool_start",
+                    "tool": tool,
+                    "args_preview": arg_preview,
+                });
+                if tool == "todo" {
+                    event["todo"] = args.clone();
+                }
+                App::push_stream_extra_event(&tool_start_shared, event);
             })),
             on_tool_complete: Some(Box::new(move |tool: &str, content: &str| {
                 let preview = App::preview_for_status(content, 160);
-                App::push_stream_extra_event(
-                    &tool_done_shared,
-                    serde_json::json!({
-                        "ui_event": "tool_complete",
-                        "tool": tool,
-                        "result_preview": preview,
-                    }),
-                );
+                let mut event = serde_json::json!({
+                    "ui_event": "tool_complete",
+                    "tool": tool,
+                    "result_preview": preview,
+                });
+                if tool == "todo" {
+                    event["todo"] = serde_json::from_str(content).unwrap_or_default();
+                }
+                App::push_stream_extra_event(&tool_done_shared, event);
             })),
             status_callback: Some(Arc::new(move |event_type: &str, message: &str| {
                 let preview = App::preview_for_status(message, 200);

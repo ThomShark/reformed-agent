@@ -164,7 +164,7 @@ pub fn render(frame: &mut Frame, app: &App, state: &mut TuiState, theme: &Theme)
         .split(size);
 
     let header_area = vertical[0];
-    let body_area = vertical[1];
+    let body_area = todo_panel::render(frame, app, state, vertical[1], &colors);
     let input_area = vertical[2];
     let status_area = vertical[3];
 
