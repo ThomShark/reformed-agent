@@ -8,6 +8,10 @@ mod inline_markdown;
 mod message_times;
 mod message_window;
 mod modals_events;
+#[cfg(test)]
+mod reply_address_tests;
+#[cfg(test)]
+mod reply_format_tests;
 mod tool_messages;
 mod transcript_lines;
 
