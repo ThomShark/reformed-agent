@@ -391,7 +391,7 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
                                         let result = run_command_until_stopped(command, &stop, &mut terminal_events, &mut pending_events, &mut state.stopped_at).await;
                                         finish_slash_command(&mut app, &mut state, result, &conversation, draft_saved, Instant::now());
                                     } else if !trimmed.is_empty() {
-                                        active_agent_task = start_turn(
+                                        active_agent_task = send_typed(
                                             &mut app,
                                             &mut state,
                                             &trimmed,
@@ -889,6 +889,22 @@ pub(super) fn start_turn(
             elapsed_secs: started.elapsed().as_secs_f64(),
         });
     }))
+}
+
+/// Sends a message from the box, which gets it back when its turn cannot start.
+pub(super) fn send_typed(
+    app: &mut App,
+    state: &mut TuiState,
+    message: &str,
+    stream_tx: mpsc::UnboundedSender<Event>,
+) -> Option<JoinHandle<()>> {
+    let task = start_turn(app, state, message, stream_tx);
+    if task.is_none() {
+        state.put_before_message(message.to_string());
+        persist_tui_composer_draft(app, state);
+        state.rest_if_filled(Instant::now());
+    }
+    task
 }
 
 /// Queue a non-managed interactive prompt on a background Tokio task so stream

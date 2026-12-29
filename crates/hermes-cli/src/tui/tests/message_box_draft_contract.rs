@@ -360,3 +360,30 @@ async fn undo_leaves_the_queue_alone() {
     assert_eq!(state.input, "msg");
     assert_eq!(queue_draft(&app).as_deref(), Some("msg"));
 }
+
+#[tokio::test]
+async fn a_message_returns_to_the_box_when_its_turn_cannot_start() {
+    if !crate::isolated_test_profile::enter(
+        "tui::tests::a_message_returns_to_the_box_when_its_turn_cannot_start",
+    ) {
+        return;
+    }
+    let (mut app, _server, _) = queue_app().await;
+    app.input_history = vec!["old".to_string()];
+    app.force_model_rebuild_failure_for_test(&app.current_model.clone());
+    assert!(app.refresh_agent_tool_snapshot().rebuild_error.is_some());
+    let mut state = TuiState::default();
+    let sent = press_keys(&mut app, &mut state, "half↑er⏎").await;
+    assert_eq!((sent.as_slice(), state.input.as_str()), (["older".to_string()].as_slice(), "half"));
+
+    let (events, _lane) = mpsc::unbounded_channel();
+    state.approvals = Default::default();
+    let read_at = Instant::now();
+    assert!(send_typed(&mut app, &mut state, &sent[0], events).is_none());
+    assert_eq!(state.input, "older");
+    assert!(state.status_message.starts_with("Error: "));
+    assert_eq!(queue_draft(&app).as_deref(), Some("half\n\nolder"));
+    assert!(!key_passes(&mut state, KeyCode::Enter, read_at));
+    press_keys(&mut app, &mut state, "↓").await;
+    assert_eq!(state.input, "half");
+}
