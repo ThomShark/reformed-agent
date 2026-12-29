@@ -332,13 +332,6 @@ fn the_cursor_is_where_the_screen_draws_it() {
     ] {
         assert_eq!(box_with(input, input.len()).input_cursor(4), expected, "{input:?}");
     }
-
-    // No part of a long row of emoji is cut off.
-    let state = box_with(&"❤\u{fe0f}".repeat(40), 0);
-    let rendered = rendered_frame(80, 4, |frame, colors| {
-        render_input(frame, &state, Rect::new(0, 0, 80, 4), colors);
-    });
-    assert_eq!(rendered.matches('❤').count(), 40, "{rendered:?}");
 }
 
 #[test]
@@ -380,6 +373,8 @@ fn the_message_box_grows_with_wrapped_lines_up_to_10_rows() {
         ("a".repeat(28), 19),
         ("a\n".repeat(9), 11),
         ("a\n".repeat(30), 11),
+        ("❤\u{fe0f}".repeat(13), 20),
+        ("❤\u{fe0f}".repeat(27), 18),
     ] {
         let mut state = box_with(&input, input.len());
         let backend = ratatui::backend::TestBackend::new(30, 24);
@@ -393,5 +388,7 @@ fn the_message_box_grows_with_wrapped_lines_up_to_10_rows() {
             row.contains(" Message ")
         });
         assert_eq!(box_top, Some(top), "{input:?}");
+        let hearts = cells.iter().filter(|cell| cell.symbol().contains('❤'));
+        assert_eq!(hearts.count(), input.matches('❤').count());
     }
 }
