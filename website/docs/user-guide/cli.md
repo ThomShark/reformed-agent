@@ -191,7 +191,7 @@ Press `Ctrl+J` to add a line. `Shift+Enter` works too where the terminal reports
 
 ### Earlier Prompts
 
-`↑` and `Ctrl+R` also find prompts from earlier chats. The last 1,000 prompts are kept in `.hermes_history` in the profile's folder, which only your user account can read. A prompt over 16 KB, a prompt in which a key or password is recognised and a command that names a credential are not saved there. `/new` and `/reset` clear the list of the running chat, not the file. Delete the file to forget the prompts.
+`↑` and `Ctrl+R` also find prompts from earlier chats. The last 1,000 prompts are kept in `.hermes_history` in the profile's folder, which only your user account can read. A prompt over 16 KB, a prompt in which a key or password is recognised and a command that names a credential are not saved there. Nor is one that you send whilst another program holds the file. `/new` and `/reset` clear the list of the running chat, not the file. Delete the file to forget the prompts.
 
 ### Shift+Enter compatibility
 

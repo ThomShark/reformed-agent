@@ -5,6 +5,7 @@
 
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use hermes_core::secret_values::is_secret_name;
 use hermes_intelligence::redact::holds_credential;
@@ -17,6 +18,8 @@ const MAX_PROMPTS: usize = 1000;
 /// A longer prompt, such as a pasted log, is not saved.
 const MAX_PROMPT_BYTES: usize = 16 * 1024;
 const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
+/// How long a save waits for another program. The interface stands still in the meantime.
+const LOCK_WAIT: Duration = Duration::from_millis(200);
 
 /// The saved prompts, oldest first. Each is a run of lines that start with `+`. Any other line,
 /// damaged or not, only ends the prompt before it.
@@ -38,13 +41,14 @@ pub(crate) fn load(path: &Path) -> io::Result<Vec<String>> {
 }
 
 /// Adds a prompt to the file, which only its owner can read. A repeat of the last prompt, a very
-/// long one or one that may hold a credential is left out.
+/// long one or one that may hold a credential is left out. It fails when another program keeps the
+/// file locked.
 pub(crate) fn save(path: &Path, prompt: &str) -> io::Result<()> {
     if prompt.len() > MAX_PROMPT_BYTES || may_hold_credential(prompt) {
         return Ok(());
     }
     // Held until the file is replaced, so that 2 chats cannot drop each other's prompt.
-    let _lock = hermes_config::loader::lock_for_update(path)
+    let _lock = hermes_config::loader::lock_for_update_within(path, LOCK_WAIT)
         .map_err(|err| io::Error::other(err.to_string()))?;
     let mut prompts = load(path)?;
     if prompts.last().is_some_and(|last| last == prompt) {
@@ -118,20 +122,43 @@ mod tests {
     }
 
     #[test]
-    fn chats_that_save_together_keep_every_prompt() {
+    fn chats_that_save_together_keep_every_saved_prompt() {
         let home = tempfile::tempdir().unwrap();
         let path = home.path().join(FILE_NAME);
+        let saved = std::sync::atomic::AtomicUsize::new(0);
         std::thread::scope(|scope| {
             for chat in 0..4 {
-                let path = &path;
+                let (path, saved) = (&path, &saved);
                 scope.spawn(move || {
                     for prompt in 0..10 {
-                        save(path, &format!("{chat} {prompt}")).unwrap();
+                        // On a busy disk, one may wait too long and is then skipped.
+                        if save(path, &format!("{chat} {prompt}")).is_ok() {
+                            saved.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
                     }
                 });
             }
         });
-        assert_eq!(load(&path).unwrap().len(), 40);
+        let saved = saved.into_inner();
+        assert!(saved > 0);
+        assert_eq!(load(&path).unwrap().len(), saved);
+    }
+
+    #[test]
+    fn a_locked_history_is_skipped_soon_and_saved_again_later() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join(FILE_NAME);
+        save(&path, "first").unwrap();
+        let held = hermes_config::loader::lock_for_update(&path).unwrap();
+        let start = std::time::Instant::now();
+        assert!(save(&path, "skipped").is_err());
+        let waited = start.elapsed();
+        assert!(waited >= LOCK_WAIT, "{waited:?}");
+        // Far below the 15 seconds that other files wait, even on a slow computer.
+        assert!(waited < Duration::from_secs(5), "{waited:?}");
+        drop(held);
+        save(&path, "later").unwrap();
+        assert_eq!(load(&path).unwrap(), ["first", "later"]);
     }
 
     #[test]
