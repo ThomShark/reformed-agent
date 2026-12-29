@@ -197,20 +197,15 @@ impl TuiState {
 
     /// Adds text that came at once, either as a paste or as keys read together at `read_at`.
     pub(super) fn add_text(&mut self, event: TerminalEvent, app: &mut App, read_at: Instant) {
-        match event {
-            TerminalEvent::Paste(_) if self.modal_active() => {
-                self.status_message = "Paste ignored while picker is open".to_string();
-            }
-            TerminalEvent::Paste(text) => {
-                self.insert_paste_at_cursor(&text);
-                persist_typed_composer_draft(app, self);
-                self.status_message = format!("Pasted {} line(s)", text.lines().count().max(1));
-            }
-            TerminalEvent::Typed(text) => {
-                self.type_text(&text, app, read_at);
-                persist_typed_composer_draft(app, self);
-            }
-            _ => {}
+        if let TerminalEvent::Typed(text) = event {
+            self.type_text(&text, app, read_at);
+            persist_typed_composer_draft(app, self);
+        } else if self.modal_active() {
+            self.status_message = "Paste ignored while picker is open".to_string();
+        } else if let TerminalEvent::Paste(text) = event {
+            self.insert_paste_at_cursor(&text);
+            persist_typed_composer_draft(app, self);
+            self.status_message = format!("Pasted {} line(s)", text.lines().count().max(1));
         }
     }
 
