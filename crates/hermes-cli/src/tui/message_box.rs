@@ -5,6 +5,7 @@
 // Message box: what happens to its text besides typing
 // ---------------------------------------------------------------------------
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use ratatui::buffer::CellWidth;
@@ -44,26 +45,28 @@ fn undo_or_redo(key: &KeyEvent) -> Option<bool> {
     }
 }
 
-/// Joins typed characters that were read together into 1 text. Nobody types them this fast, so
-/// they are a paste on 1 line.
+/// Joins typed characters that were read together into 1 text, with the tabs among them. Nobody
+/// types them this fast, so they are a paste on 1 line. A Tab without text stays a key.
 pub(super) fn join_typed(events: impl Iterator<Item = TerminalEvent>) -> Vec<TerminalEvent> {
-    let typed = |event: &TerminalEvent| match event {
+    let text_char = |event: &TerminalEvent| match event {
+        TerminalEvent::Key(key) if key.code == KeyCode::Tab && key.modifiers.is_empty() => {
+            Some('\t')
+        }
         TerminalEvent::Key(key) => typed_char(key),
         _ => None,
     };
-    let mut joined: Vec<TerminalEvent> = Vec::new();
-    for event in events {
-        if let (Some(ch), Some(last)) = (typed(&event), joined.last_mut()) {
-            if let TerminalEvent::Typed(text) = last {
-                text.push(ch);
-                continue;
-            }
-            if let Some(first) = typed(last) {
-                *last = TerminalEvent::Typed(String::from_iter([first, ch]));
-                continue;
-            }
+    let mut events = VecDeque::from_iter(events);
+    let mut joined = Vec::new();
+    while !events.is_empty() {
+        let text: String = events.iter().map_while(text_char).collect();
+        let count = text.chars().count();
+        let read = events.drain(..count.max(1));
+        if count > 1 && text.contains(|ch| ch != '\t') {
+            drop(read);
+            joined.push(TerminalEvent::Typed(text));
+        } else {
+            joined.extend(read);
         }
-        joined.push(event);
     }
     joined
 }
@@ -220,9 +223,11 @@ impl TuiState {
                 modal.refresh_filter();
             }
         } else if self.history_search_active {
-            for ch in text.chars() {
-                self.handle_key(KeyEvent::from(KeyCode::Char(ch)), app);
-            }
+            let before = self.box_text();
+            self.history_search_query.push_str(text);
+            self.show_history_match(app);
+            self.remember_edit(before);
+            self.unprime_esc();
         } else {
             self.insert_paste_at_cursor(text);
             self.refresh_completions_for_app(Some(app));

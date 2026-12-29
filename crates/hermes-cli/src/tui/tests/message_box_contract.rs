@@ -147,6 +147,7 @@ fn console_events(text: &str) -> Vec<TerminalEvent> {
     let mut keys = text.chars().map(|ch| {
         let code = match ch {
             '\r' => KeyCode::Enter,
+            '\t' => KeyCode::Tab,
             ch => KeyCode::Char(ch),
         };
         CrosstermEvent::Key(KeyEvent::from(code))
@@ -192,6 +193,11 @@ fn a_line_pasted_as_keys_only_filters_a_picker() {
     let modal = state.modal.as_ref().unwrap();
     assert_eq!(modal.query, "deep");
     assert_eq!(modal.selected_item().unwrap().value, "deepseek");
+    for line in ["d\tfoo", "1\tfoo", "\t2"] {
+        state.open_modal(picker(PickerKind::ModelProvider));
+        assert!(!paste(&mut state, line));
+        assert_eq!(state.modal.as_ref().unwrap().query, line);
+    }
     let prompt = "Which?".to_string();
     state.open_modal(picker(PickerKind::InteractiveQuestion { prompt }));
     assert!(!paste(&mut state, "22"));
@@ -204,6 +210,9 @@ fn a_line_pasted_as_keys_only_filters_a_picker() {
     assert!(!paste(&mut state, "old"));
     assert_eq!(state.history_search_query, "old");
     assert_eq!(state.input, "old prompt");
+    state = TuiState::default();
+    assert!(paste(&mut state, "a\tb"));
+    assert_eq!(state.input, "a\tb");
     state = TuiState::default();
     assert!(paste(&mut state, "/mode"));
     assert_eq!(state.input, "/mode");
@@ -235,8 +244,11 @@ fn a_line_pasted_as_keys_only_filters_a_picker() {
     let joined = message_box::join_typed(keys.into_iter());
     assert!(matches!(joined.as_slice(),
         [TerminalEvent::Key(_), TerminalEvent::Typed(text)] if text == "ab"));
-    let single = console_events("d");
-    assert!(matches!(single.as_slice(), [TerminalEvent::Key(_)]));
+    for keys in ["d", "\t", "\t\t"] {
+        let read = console_events(keys);
+        assert_eq!(read.len(), keys.len());
+        assert!(read.iter().all(|event| matches!(event, TerminalEvent::Key(_))));
+    }
 }
 
 #[test]

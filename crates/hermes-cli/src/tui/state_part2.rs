@@ -335,7 +335,7 @@ impl TuiState {
     }
 
     /// Puts the newest input that matches the history search in the composer.
-    fn show_history_match(&mut self, app: &App) {
+    pub(super) fn show_history_match(&mut self, app: &App) {
         let query = &self.history_search_query;
         let found = app.input_history.iter().rposition(|h| h.contains(query));
         if let Some(found) = found.filter(|_| !query.is_empty()) {
