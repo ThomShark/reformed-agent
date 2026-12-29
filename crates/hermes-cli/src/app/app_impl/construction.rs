@@ -134,6 +134,7 @@ impl App {
             messages: Vec::new(),
             ui_messages: Vec::new(),
             session_id,
+            process_started_at: jiff::Timestamp::now(),
             running: true,
             current_model,
             last_usage: None,

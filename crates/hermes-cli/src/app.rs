@@ -66,6 +66,7 @@ pub(crate) use command_approval::{ApprovalRequest, CommandApproval};
 mod session_rows;
 pub use session_rows::messages_from_rows;
 pub(crate) use session_rows::paired_tool_rows;
+mod sub_agents;
 
 // Keep these includes in original item order. This is a layout-only split that
 // leaves the app surface in the same module namespace while making each major

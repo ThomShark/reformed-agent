@@ -115,36 +115,6 @@ impl App {
         active
     }
 
-    /// Count sub-agent lineage files still marked as started.
-    pub fn active_subagent_count(&self) -> usize {
-        let subagents_dir = hermes_config::hermes_home().join("subagents");
-        let mut active = 0usize;
-        let entries = match std::fs::read_dir(subagents_dir) {
-            Ok(entries) => entries,
-            Err(_) => return 0,
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|v| v.to_str()) != Some("json") {
-                continue;
-            }
-            let Ok(content) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) else {
-                continue;
-            };
-            let status = value
-                .get("status")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            if matches!(status, "started" | "running" | "background_pending") {
-                active += 1;
-            }
-        }
-        active
-    }
-
     fn prune_session_snapshot_entry(
         entry: &SessionSnapshotEntry,
         total_bytes: &mut u64,
