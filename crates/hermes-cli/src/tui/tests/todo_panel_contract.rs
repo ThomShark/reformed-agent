@@ -25,6 +25,11 @@ fn updated(todos: &mut TodoList, id: &str) {
     );
 }
 
+/// The model has answered. The calls of that answer follow.
+fn step(todos: &mut TodoList) {
+    todos.on_event(&json!({"ui_event": "step"}));
+}
+
 /// A list of `(title, status)` that this chat created, whose IDs are their places.
 fn list(items: &[(&str, &str)]) -> TodoList {
     let mut todos = TodoList::default();
@@ -150,6 +155,19 @@ fn a_list_result_adds_no_item_of_another_chat() {
 }
 
 #[test]
+fn an_open_item_with_no_title_yet_shows_in_the_turn_that_lists_it() {
+    let mut todos = TodoList::default();
+    let item = json!({"action": "update", "id": "x", "status": "in_progress"});
+    started(&mut todos, item);
+    updated(&mut todos, "x");
+    assert!(todos.lines(true, 9).is_empty());
+    todos.turn_started();
+    let listed = json!({"id": "x", "title": "Prune", "status": "in_progress"});
+    finished(&mut todos, json!({"todos": [listed]}));
+    assert_eq!(todos.lines(true, 9), [" ▾ To-do (0/1)", "   [>] Prune"]);
+}
+
+#[test]
 fn the_arguments_of_a_failed_update_never_show() {
     let status = json!({"action": "update", "id": "0", "status": "completed"});
     let title = json!({"action": "update", "id": "0", "title": "Rake it all"});
@@ -159,9 +177,20 @@ fn the_arguments_of_a_failed_update_never_show() {
 
     // The failed call came first.
     let mut todos = list(&[("Rake", "pending")]);
+    step(&mut todos);
     started(&mut todos, status.clone());
     finished(&mut todos, Value::Null);
+    step(&mut todos);
     started(&mut todos, title.clone());
+    updated(&mut todos, "0");
+    assert_eq!(todos.lines(true, 9), retried);
+
+    // The agent rolled the first call back, which sends no result.
+    let mut todos = list(&[("Rake", "pending")]);
+    for _ in 0..2 {
+        step(&mut todos);
+        started(&mut todos, title.clone());
+    }
     updated(&mut todos, "0");
     assert_eq!(todos.lines(true, 9), retried);
 
@@ -176,6 +205,7 @@ fn the_arguments_of_a_failed_update_never_show() {
     // 2 calls ran at once. One result does not say which of them it is for.
     for (succeeds, shown) in [(false, neither), (true, both)] {
         let mut todos = list(&[("Rake", "pending")]);
+        step(&mut todos);
         started(&mut todos, status.clone());
         started(&mut todos, title.clone());
         updated(&mut todos, "0");

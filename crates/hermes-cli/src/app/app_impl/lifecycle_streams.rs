@@ -6,6 +6,7 @@ impl App {
         let thinking_shared = shared.clone();
         let tool_start_shared = shared.clone();
         let tool_done_shared = shared.clone();
+        let step_shared = shared.clone();
         let status_shared = shared;
         AgentCallbacks {
             on_thinking: Some(Box::new(move |thinking: &str| {
@@ -44,6 +45,10 @@ impl App {
                     event["todo"] = serde_json::from_str(content).unwrap_or_default();
                 }
                 App::push_stream_extra_event(&tool_done_shared, event);
+            })),
+            // Called when the model has answered, before the tool calls of that answer start.
+            on_step_complete: Some(Box::new(move |_| {
+                App::push_stream_extra_event(&step_shared, serde_json::json!({"ui_event": "step"}));
             })),
             status_callback: Some(Arc::new(move |event_type: &str, message: &str| {
                 let preview = App::preview_for_status(message, 200);

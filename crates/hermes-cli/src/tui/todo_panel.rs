@@ -38,29 +38,26 @@ pub(super) struct TodoList {
     batch: Batch,
 }
 
-/// The updates that the model asked for together. All of them start before the first result, and
-/// they end in any order. A result names only the item, and a failed one not even that.
+/// The updates that the model asked for in one step. They end in any order. A result names only the
+/// item, a failed one not even that, and a step that the agent rolls back sends none.
 #[derive(Default)]
 struct Batch {
     updates: Vec<Value>,
     /// The item of each update that succeeded.
     updated: Vec<Value>,
-    ended: bool,
 }
 
 impl TodoList {
-    /// Takes in a call of the tool, or its result. Other events have no `todo`.
+    /// Takes in a step of the model, a call of the tool or its result. Other calls have no `todo`.
     pub(super) fn on_event(&mut self, event: &Value) {
         let todo = &event["todo"];
-        if event["ui_event"] == "tool_start" {
-            if self.batch.ended {
-                self.batch = Batch::default();
-            }
+        if event["ui_event"] == "step" {
+            self.batch = Batch::default();
+        } else if event["ui_event"] == "tool_start" {
             if todo["action"] == "update" {
                 self.batch.updates.push(todo.clone());
             }
         } else if event["ui_event"] == "tool_complete" {
-            self.batch.ended = true;
             if let Some(items) = todo["todos"].as_array() {
                 items.iter().for_each(|item| self.put(item, false));
             }
@@ -128,10 +125,11 @@ impl TodoList {
         own.filter(|item| !item.title.is_empty())
     }
 
-    /// A finished list goes when the next turn starts.
+    /// A finished list goes when the next turn or command starts.
     pub(super) fn turn_started(&mut self) {
         self.batch = Batch::default();
-        if self.shown().all(TodoItem::is_closed) {
+        let mut own = self.items.iter().filter(|item| item.own);
+        if own.all(TodoItem::is_closed) {
             self.items.iter_mut().for_each(|item| item.own = false);
         }
     }

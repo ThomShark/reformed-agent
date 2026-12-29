@@ -31,4 +31,6 @@ fn only_the_todo_tool_sends_its_whole_call_and_result_to_the_screen() {
     }
     complete("todo", "Not found");
     assert!(sent()["todo"].is_null());
+    callbacks.on_step_complete.as_ref().unwrap()(1);
+    assert_eq!(sent()["ui_event"], "step");
 }

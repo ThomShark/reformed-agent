@@ -76,12 +76,12 @@ When the agent uses its `todo` tool, the list shows above the input box. It hold
 
 - During a turn, it shows up to 6 items around the first open one. `[ ]` is pending, `[>]` is in progress and `[x]` is completed
 - Between turns, it shrinks to 1 line that counts the items
-- A finished list goes when the next turn starts. An open one stays until you change the session or empty the conversation, as with `/new` or `/reset`
+- A finished list goes when the next turn or command starts. An open one stays until you change the session or empty the conversation, as with `/new` or `/reset`
 - In a short window, the conversation keeps its space and the list shows fewer items or none
 
 ### Folder and Branch
 
-The top border of the conversation shows the folder that relative file paths and `/diff` start from, then the Git branch in brackets. The folder is `terminal.cwd` if you set it, else the one you started the CLI in. With `hermes -w` it is the new worktree. A long folder or branch loses its start.
+The top border of the conversation shows the folder that `/diff` starts from, then the Git branch in brackets. With the local terminal backend, relative file paths start there too. With a remote one, the border still names a folder on this computer. The folder is `terminal.cwd` if you set it, else the one you started the CLI in. With `hermes -w` it is the new worktree. A long folder or branch loses its start.
 
 No branch shows outside a Git repository or when a commit is checked out without a branch. Neither shows when the conversation is narrower than 56 columns. A change of branch shows within a few seconds.
 
