@@ -303,6 +303,47 @@ fn a_saved_time_from_a_later_save_does_not_show() {
 }
 
 #[test]
+fn a_chat_that_was_all_written_again_later_shows_no_time() {
+    if !crate::isolated_test_profile::enter(
+        "tui::rendering::message_times::tests::a_chat_that_was_all_written_again_later_shows_no_time",
+    ) {
+        return;
+    }
+    let store = SessionPersistence::new(hermes_config::hermes_home());
+    let shown = || -> Vec<bool> {
+        let times = saved_message_times(&store, "chat");
+        times.iter().map(|(_, time)| time.is_some()).collect()
+    };
+    let began = |at: Timestamp| {
+        let at = at.to_string();
+        let changed = store.update_session_lineage("chat", None, None, Some(&at), None);
+        assert!(changed.unwrap());
+    };
+    let first = turn("a");
+    save(&store, "chat", &first);
+    assert_eq!(shown(), [true, true]);
+
+    // `/objective` adds a system message in front, hours after the first turn.
+    began(Timestamp::now() - jiff::SignedDuration::from_hours(8));
+    let steered = [vec![Message::system("ship it")], first.to_vec()].concat();
+    save(&store, "chat", &steered);
+    assert_eq!(shown(), [false, false]);
+    // A turn after that has its own time.
+    save(&store, "chat", &[steered, turn("b").to_vec()].concat());
+    assert_eq!(shown(), [false, false, true, true]);
+
+    // A slow save is still the first one, for less than 1 second.
+    let page = store
+        .load_transcript_page_backward("chat", None, 200)
+        .unwrap();
+    let saved: Timestamp = page.messages[0].created_at.parse().unwrap();
+    began(saved - jiff::SignedDuration::from_millis(999));
+    assert_eq!(shown(), [true; 4]);
+    began(saved - jiff::SignedDuration::from_secs(1));
+    assert_eq!(shown(), [false, false, true, true]);
+}
+
+#[test]
 fn a_message_without_text_keeps_the_times_after_it() {
     let mut called = Message::assistant("");
     let empty = message_time_keys(std::slice::from_ref(&called));

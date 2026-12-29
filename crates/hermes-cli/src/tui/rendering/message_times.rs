@@ -102,8 +102,11 @@ fn saved_message_times(
         .flat_map(|page| page.messages)
         .collect();
     let parse = |at: &str| at.parse::<Timestamp>().ok();
+    let created = store.get_session_created_at(session_id).ok();
+    let created = created.and_then(|at| parse(&at));
     rows.chunk_by(|a, b| a.created_at == b.created_at)
-        .flat_map(|save| {
+        .enumerate()
+        .flat_map(|(index, save)| {
             let shown = || save.iter().filter(|row| row.role != "system");
             // A save after a turn starts with its prompt or goes on after it. Any other save wrote
             // older messages again, as the one after a compaction does.
@@ -111,7 +114,13 @@ fn saved_message_times(
                 && save
                     .iter()
                     .all(|row| row.name.as_deref() != Some(SUMMARY_NAME));
-            let time = parse(&save[0].created_at).filter(|_| one_turn);
+            // The first save also makes the session. If the first messages are newer, a change
+            // such as a new `/objective` wrote all of them again.
+            let is_first_save = |at: Timestamp| {
+                created.is_some_and(|created| at.duration_since(created).as_secs() < 1)
+            };
+            let time = parse(&save[0].created_at)
+                .filter(|at| one_turn && (index > 0 || is_first_save(*at)));
             shown().map(move |row| {
                 let (text, call) = (row.content.as_deref(), row.tool_call_id.as_deref());
                 (message_time_key(&row.role, text, call), time)

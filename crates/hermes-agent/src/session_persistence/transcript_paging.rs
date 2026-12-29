@@ -50,6 +50,14 @@ impl SessionPersistence {
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
+    /// When the row of `session_id` was made, which its first save does unless a budget did before.
+    pub fn get_session_created_at(&self, session_id: &str) -> Result<String, AgentError> {
+        let sql = "SELECT created_at FROM sessions WHERE id = ?1";
+        Self::connect(&self.db_path)
+            .and_then(|conn| conn.query_row(sql, [session_id], |row| row.get(0)))
+            .map_err(|e| AgentError::Io(format!("Failed to read when the session began: {e}")))
+    }
+
     /// Page stored active transcript rows backward from `before_cursor` (newest-first lookup,
     /// returned in chronological order within the page).
     pub fn load_transcript_page_backward(
@@ -203,6 +211,12 @@ mod tests {
             .persist_session("s1", &msgs, Some("gpt-5"), Some("cli"), None, None)
             .unwrap();
         assert_eq!(store.count_active_messages("s1").unwrap(), 5);
+        let began = "2026-10-01T09:00:00+00:00";
+        store
+            .update_session_lineage("s1", None, None, Some(began), None)
+            .unwrap();
+        assert_eq!(store.get_session_created_at("s1").unwrap(), began);
+        assert!(store.get_session_created_at("missing").is_err());
 
         let p1 = store.load_transcript_page_backward("s1", None, 2).unwrap();
         assert!(p1.has_more);
