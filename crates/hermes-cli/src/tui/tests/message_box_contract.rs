@@ -254,6 +254,10 @@ fn long_lines_break_between_words_and_inside_long_ones() {
         ("a b\nabc d", 4, vec!["a b", "abc ", "d"]),
         ("e\u{301}e\u{301}e", 2, vec!["e\u{301}e\u{301}", "e"]),
         ("界a", 1, vec!["界", "a"]),
+        ("ab\r\nc", 3, vec!["ab\r", "c"]),
+        ("❤\u{fe0f}❤\u{fe0f}x", 4, vec!["❤\u{fe0f}❤\u{fe0f}", "x"]),
+        ("❤\u{fe0f}❤\u{fe0f}", 3, vec!["❤\u{fe0f}", "❤\u{fe0f}"]),
+        ("👩\u{200d}💻ab", 4, vec!["👩\u{200d}💻ab"]),
     ] {
         let rows: Vec<_> = input_rows(input, width)
             .into_iter()
@@ -261,6 +265,29 @@ fn long_lines_break_between_words_and_inside_long_ones() {
             .collect();
         assert_eq!(rows, expected, "{input:?} at {width}");
     }
+}
+
+#[test]
+fn the_cursor_is_where_the_screen_draws_it() {
+    // The Arabic letters join, but the screen gives each its own column, as it does for a
+    // half-width sound mark.
+    for (input, expected) in [
+        ("a\tb", (0, 3)),
+        ("❤\u{fe0f}❤\u{fe0f}", (0, 4)),
+        ("❤\u{fe0f}❤\u{fe0f}❤\u{fe0f}", (1, 2)),
+        ("\u{644}\u{627}", (0, 2)),
+        ("\u{ff76}\u{ff9e}abc", (1, 1)),
+        ("ab\n", (1, 0)),
+    ] {
+        assert_eq!(box_with(input, input.len()).input_cursor(4), expected, "{input:?}");
+    }
+
+    // No part of a long row of emoji is cut off.
+    let state = box_with(&"❤\u{fe0f}".repeat(40), 0);
+    let rendered = rendered_frame(80, 4, |frame, colors| {
+        render_input(frame, &state, Rect::new(0, 0, 80, 4), colors);
+    });
+    assert_eq!(rendered.matches('❤').count(), 40, "{rendered:?}");
 }
 
 #[test]

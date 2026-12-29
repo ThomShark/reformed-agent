@@ -7,6 +7,9 @@
 
 use std::sync::Arc;
 
+use ratatui::buffer::CellWidth;
+use unicode_segmentation::UnicodeSegmentation;
+
 use super::backtrack::BACKTRACK_EDIT_CANCELLED;
 use super::*;
 
@@ -96,9 +99,13 @@ pub(super) fn input_text_width(box_width: u16) -> usize {
     usize::from(box_width).saturating_sub(3).max(1)
 }
 
-/// The columns of `ch` on the screen. A control character shows as a space.
-fn char_width(ch: char) -> usize {
-    ch.width().unwrap_or(1)
+/// The columns that the screen gives `symbol`, which can be several characters, such as an emoji
+/// and its variation mark. A control character shows as a space.
+fn symbol_width(symbol: &str) -> usize {
+    if symbol.contains(char::is_control) {
+        return 1;
+    }
+    usize::from(symbol.cell_width())
 }
 
 /// The byte ranges of `input` that the message box shows as rows. A line that is too long breaks
@@ -110,17 +117,17 @@ pub(super) fn input_rows(input: &str, width: usize) -> Vec<std::ops::Range<usize
     let mut columns = 0;
     // The start of the current word and the columns before it in the row.
     let mut word = (0, 0);
-    for (at, ch) in input.char_indices() {
-        let end = at + ch.len_utf8();
-        if ch == '\n' {
-            rows.push(row..at);
+    for (at, symbol) in input.grapheme_indices(true) {
+        let end = at + symbol.len();
+        if symbol.ends_with('\n') {
+            rows.push(row..end - 1);
             row = end;
             columns = 0;
             word = (row, 0);
             continue;
         }
-        let size = char_width(ch);
-        let hangs = ch == ' ' && columns == width;
+        let size = symbol_width(symbol);
+        let hangs = symbol == " " && columns == width;
         if columns > 0 && columns + size > width && !hangs {
             let (cut, used) = if columns - word.1 + size <= width {
                 word
@@ -133,7 +140,7 @@ pub(super) fn input_rows(input: &str, width: usize) -> Vec<std::ops::Range<usize
             word = (row, 0);
         }
         columns += size;
-        if ch.is_whitespace() {
+        if symbol.starts_with(char::is_whitespace) {
             word = (end, columns);
         }
     }
@@ -159,7 +166,7 @@ impl TuiState {
             .rposition(|row| row.start <= cursor)
             .unwrap_or(0);
         let before = &self.input[rows[row].start..cursor];
-        (row, before.chars().map(char_width).sum())
+        (row, before.graphemes(true).map(symbol_width).sum())
     }
 
     pub(super) fn box_text(&self) -> BoxText {
