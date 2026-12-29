@@ -620,7 +620,8 @@ pub(crate) fn compose_prompt_in_editor(initial_text: &str) -> Result<Option<Stri
         })
         .map_err(|err| AgentError::Io(format!("Failed to create prompt draft: {err}")))?;
 
-    let result = editor.arg(&path).suppress_windows_console().status();
+    // An editor needs the console that the TUI hands over.
+    let result = editor.arg(&path).status();
     let program = editor.get_program().to_string_lossy();
     let status = result
         .map_err(|err| AgentError::Io(format!("Could not launch editor `{program}`: {err}")))?;
