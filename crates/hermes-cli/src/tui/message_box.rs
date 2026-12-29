@@ -31,7 +31,78 @@ fn undo_or_redo(key: &KeyEvent) -> Option<bool> {
     }
 }
 
+/// The columns for text in a message box of `box_width`: without the 2 borders and a column for a
+/// cursor after the last character.
+pub(super) fn input_text_width(box_width: u16) -> usize {
+    usize::from(box_width).saturating_sub(3).max(1)
+}
+
+/// The columns of `ch` on the screen. A control character shows as a space.
+fn char_width(ch: char) -> usize {
+    ch.width().unwrap_or(1)
+}
+
+/// The byte ranges of `input` that the message box shows as rows. A line that is too long breaks
+/// before the word that passes `width`, or inside a word that is itself too long. A space may hang
+/// past the end of a full row.
+pub(super) fn input_rows(input: &str, width: usize) -> Vec<std::ops::Range<usize>> {
+    let mut rows = Vec::new();
+    let mut row = 0;
+    let mut columns = 0;
+    // The start of the current word and the columns before it in the row.
+    let mut word = (0, 0);
+    for (at, ch) in input.char_indices() {
+        let end = at + ch.len_utf8();
+        if ch == '\n' {
+            rows.push(row..at);
+            row = end;
+            columns = 0;
+            word = (row, 0);
+            continue;
+        }
+        let size = char_width(ch);
+        let hangs = ch == ' ' && columns == width;
+        if columns > 0 && columns + size > width && !hangs {
+            let (cut, used) = if columns - word.1 + size <= width {
+                word
+            } else {
+                (at, columns)
+            };
+            rows.push(row..cut);
+            row = cut;
+            columns -= used;
+            word = (row, 0);
+        }
+        columns += size;
+        if ch.is_whitespace() {
+            word = (end, columns);
+        }
+    }
+    rows.push(row..input.len());
+    rows
+}
+
 impl TuiState {
+    /// The rows of the message box, `width` columns wide.
+    pub(super) fn input_line_text(&self, width: usize) -> Vec<Line<'static>> {
+        input_rows(&self.input, width)
+            .into_iter()
+            .map(|row| Line::from(self.input[row].replace(char::is_control, " ")))
+            .collect()
+    }
+
+    /// The row and column of the cursor in the message box.
+    pub(super) fn input_cursor(&self, width: usize) -> (usize, usize) {
+        let cursor = Self::clamp_char_boundary(&self.input, self.cursor_position);
+        let rows = input_rows(&self.input, width);
+        let row = rows
+            .iter()
+            .rposition(|row| row.start <= cursor)
+            .unwrap_or(0);
+        let before = &self.input[rows[row].start..cursor];
+        (row, before.chars().map(char_width).sum())
+    }
+
     /// Keeps the text and cursor that an edit replaced, so that an undo brings them back.
     pub(super) fn remember_edit(&mut self, before: (String, usize)) {
         if before.0 == self.input {

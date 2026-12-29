@@ -185,7 +185,7 @@ Then type `/personality pirate`.
 
 ## Multi-line Input
 
-Press `Ctrl+J` to add a line. `Shift+Enter` works too where the terminal reports it apart from `Enter`. You can also paste text with several lines.
+Press `Ctrl+J` to add a line. `Shift+Enter` works too where the terminal reports it apart from `Enter`. You can also paste text with several lines. A long line wraps, and the input box grows with the text to 10 rows.
 
 ### Earlier Prompts
 

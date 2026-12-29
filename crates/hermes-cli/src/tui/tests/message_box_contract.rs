@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // See LICENSE and NOTICE for copyright notices and Reformed Agent attribution.
 
-use super::message_box::{CLEARED_NOTICE, CLEAR_HINT, UNDO_LIMIT};
+use super::message_box::{input_rows, CLEARED_NOTICE, CLEAR_HINT, UNDO_LIMIT};
 
 const NO_KEY: KeyModifiers = KeyModifiers::NONE;
 const CTRL: KeyModifiers = KeyModifiers::CONTROL;
@@ -123,6 +123,85 @@ fn undo_and_redo_step_through_the_edits_of_a_message() {
     }
     assert_eq!(state.undo.len(), UNDO_LIMIT);
     assert_eq!(state.undo[0].0, "zx");
+}
+
+#[test]
+fn long_lines_break_between_words_and_inside_long_ones() {
+    for (input, width, expected) in [
+        ("", 5, vec![""]),
+        ("hello", 5, vec!["hello"]),
+        ("hello world", 5, vec!["hello ", "world"]),
+        ("hello  world", 5, vec!["hello ", " ", "world"]),
+        ("hello\tworld", 5, vec!["hello", "\t", "world"]),
+        ("a bcdef", 4, vec!["a ", "bcde", "f"]),
+        ("a bcd界", 4, vec!["a ", "bcd", "界"]),
+        ("a bc界", 4, vec!["a ", "bc界"]),
+        ("ab\n\ncde", 2, vec!["ab", "", "cd", "e"]),
+        ("a b\nabc d", 4, vec!["a b", "abc ", "d"]),
+        ("e\u{301}e\u{301}e", 2, vec!["e\u{301}e\u{301}", "e"]),
+        ("界a", 1, vec!["界", "a"]),
+    ] {
+        let rows: Vec<_> = input_rows(input, width)
+            .into_iter()
+            .map(|row| &input[row])
+            .collect();
+        assert_eq!(rows, expected, "{input:?} at {width}");
+    }
+}
+
+#[test]
+fn the_cursor_follows_the_text_in_a_wrapped_message() {
+    let area = Rect::new(0, 0, 8, 4);
+    let mut state = box_with("hello world\tagain", 0);
+    // Each row holds 5 columns, and 2 of the 4 rows fit.
+    for (cursor, x, y, shown, hidden) in [
+        (0, 1, 1, "hello", "again"),
+        (5, 6, 1, "hello", "again"),
+        (6, 1, 2, "world", "again"),
+        (11, 1, 2, "world", "hello"),
+        (12, 1, 2, "again", "hello"),
+        (13, 2, 2, "again", "hello"),
+        (17, 6, 2, "again", "hello"),
+    ] {
+        state.cursor_position = cursor;
+        let mut position = None;
+        let rendered = rendered_frame(area.width, area.height, |frame, colors| {
+            position = render_input(frame, &state, area, colors);
+        });
+        assert_eq!(position, Some(Position { x, y }), "cursor {cursor}");
+        assert!(rendered.contains(shown), "cursor {cursor}: {rendered:?}");
+        assert!(!rendered.contains(hidden), "cursor {cursor}: {rendered:?}");
+    }
+}
+
+#[test]
+fn the_message_box_grows_with_wrapped_lines_up_to_10_rows() {
+    if !crate::isolated_test_profile::enter(
+        "tui::tests::the_message_box_grows_with_wrapped_lines_up_to_10_rows",
+    ) {
+        return;
+    }
+    let app = app_after(&[]);
+    for (input, top) in [
+        (String::new(), 20),
+        ("a".repeat(27), 20),
+        ("a".repeat(28), 19),
+        ("a\n".repeat(9), 11),
+        ("a\n".repeat(30), 11),
+    ] {
+        let mut state = box_with(&input, input.len());
+        let backend = ratatui::backend::TestBackend::new(30, 24);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| render(frame, &app, &mut state, &Theme::default_theme()))
+            .unwrap();
+        let cells = terminal.backend().buffer().content();
+        let box_top = cells.chunks(30).position(|row| {
+            let row: String = row.iter().map(|cell| cell.symbol()).collect();
+            row.contains(" Message ")
+        });
+        assert_eq!(box_top, Some(top), "{input:?}");
+    }
 }
 
 /// An app whose user sent `prompts` before.

@@ -97,17 +97,6 @@ impl TuiState {
         (self.status_message.clone(), persist)
     }
 
-    pub(super) fn input_line_text(&self) -> Vec<Line<'static>> {
-        if self.input.is_empty() {
-            vec![Line::from(String::new())]
-        } else {
-            self.input
-                .split('\n')
-                .map(|line| Line::from(line.to_string()))
-                .collect()
-        }
-    }
-
     fn move_cursor_left(&mut self) {
         let at = Self::clamp_char_boundary(&self.input, self.cursor_position);
         self.cursor_position = self.input[..at]

@@ -148,8 +148,9 @@ pub fn render(frame: &mut Frame, app: &App, state: &mut TuiState, theme: &Theme)
 
     // Layout: header, body, input, status bar
     let header_height = 1;
-    let composer_lines = state.input.matches('\n').count() as u16 + 1;
-    let input_height = (composer_lines + 2).clamp(3, 12);
+    let text_width = message_box::input_text_width(size.width);
+    let input_rows = message_box::input_rows(&state.input, text_width).len();
+    let input_height = input_rows.min(10) as u16 + 2;
     let status_height = 1;
 
     let vertical = Layout::default()
