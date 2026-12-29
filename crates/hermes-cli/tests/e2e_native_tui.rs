@@ -5,6 +5,8 @@
 
 #[path = "support/picker_pty.rs"]
 mod picker_pty;
+#[path = "support/session_notes_pty.rs"]
+mod session_notes_pty;
 #[path = "support/isolated_hermes.rs"]
 mod support;
 
@@ -165,14 +167,12 @@ async fn read_for(terminal: &mut File, expected: &[u8], limit: Duration) -> (boo
 
 /// Press Ctrl+C until the interface closes. A press that lands whilst a reply is ending
 /// stops the reply, and for 1 second after that another press does nothing.
-async fn close_with_ctrl_c(terminal: &mut File) {
+async fn close_with_ctrl_c(terminal: &mut File) -> Vec<u8> {
     for _ in 0..5 {
         terminal.write_all(b"\x03").unwrap();
-        if read_for(terminal, b"\x1b[?1049l", Duration::from_secs(2))
-            .await
-            .0
-        {
-            return;
+        let (closed, output) = read_for(terminal, b"\x1b[?1049l", Duration::from_secs(2)).await;
+        if closed {
+            return output;
         }
     }
     panic!("Ctrl+C did not close the interface");
