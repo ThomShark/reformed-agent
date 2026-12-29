@@ -20,6 +20,8 @@ struct TodoItem {
     title: String,
     /// How far the item is, as shown between its brackets.
     mark: char,
+    /// Whether this chat created or updated the item. The tool's list holds those of every chat.
+    own: bool,
 }
 
 impl TodoItem {
@@ -28,13 +30,22 @@ impl TodoItem {
     }
 }
 
-/// The items that this session's calls of the `todo` tool have shown.
+/// The items that this session's calls of the `todo` tool have named.
 #[derive(Default)]
 pub(super) struct TodoList {
     session: String,
     items: Vec<TodoItem>,
-    /// The arguments of updates that have not succeeded yet. A result names only the item.
+    batch: Batch,
+}
+
+/// The updates that the model asked for together. All of them start before the first result, and
+/// they end in any order. A result names only the item, and a failed one not even that.
+#[derive(Default)]
+struct Batch {
     updates: Vec<Value>,
+    /// The item of each update that succeeded.
+    updated: Vec<Value>,
+    ended: bool,
 }
 
 impl TodoList {
@@ -42,24 +53,42 @@ impl TodoList {
     pub(super) fn on_event(&mut self, event: &Value) {
         let todo = &event["todo"];
         if event["ui_event"] == "tool_start" {
-            if todo["action"] == "update" {
-                self.updates.push(todo.clone());
+            if self.batch.ended {
+                self.batch = Batch::default();
             }
-        } else if let Some(items) = todo["todos"].as_array() {
-            items.iter().for_each(|item| self.put(item));
-        } else if todo["action"] == "updated" {
-            let (done, waiting) = std::mem::take(&mut self.updates)
-                .into_iter()
-                .partition::<Vec<_>, _>(|update| update["id"] == todo["id"]);
-            self.updates = waiting;
-            done.iter().for_each(|update| self.put(update));
-        } else {
-            self.put(todo);
+            if todo["action"] == "update" {
+                self.batch.updates.push(todo.clone());
+            }
+        } else if event["ui_event"] == "tool_complete" {
+            self.batch.ended = true;
+            if let Some(items) = todo["todos"].as_array() {
+                items.iter().for_each(|item| self.put(item, false));
+            }
+            // Only the result of a call that created or updated an item has an `id`.
+            self.put(todo, true);
+            if todo["action"] == "updated" {
+                self.batch.updated.push(todo["id"].clone());
+                self.apply_updates(&todo["id"]);
+            }
+        }
+    }
+
+    /// Shows the updates of an item once all of them have succeeded. Before that, nobody can tell
+    /// which of them the results are for, and a failed one must not show.
+    fn apply_updates(&mut self, id: &Value) {
+        let updates = self.batch.updates.iter();
+        let updates: Vec<_> = updates
+            .filter(|update| update["id"] == *id)
+            .cloned()
+            .collect();
+        let succeeded = self.batch.updated.iter().filter(|done| *done == id).count();
+        if succeeded == updates.len() {
+            updates.iter().for_each(|update| self.put(update, true));
         }
     }
 
     /// Changes the item that has the same `id`, or adds it.
-    fn put(&mut self, item: &Value) {
+    fn put(&mut self, item: &Value, own: bool) {
         let Some(id) = item["id"].as_str() else {
             return;
         };
@@ -75,25 +104,43 @@ impl TodoList {
             "in_progress" => '>',
             _ => ' ',
         });
-        if let Some(known) = self.items.iter_mut().find(|known| known.id == id) {
-            if let Some(title) = title {
-                known.title = title;
-            }
-            known.mark = mark.unwrap_or(known.mark);
-        } else if let Some(title) = title {
+        let known = self.items.iter().position(|known| known.id == id);
+        let at = known.unwrap_or(self.items.len());
+        if known.is_none() {
             self.items.push(TodoItem {
                 id: id.to_string(),
-                title,
-                mark: mark.unwrap_or(' '),
+                title: String::new(),
+                mark: ' ',
+                own: false,
             });
         }
+        let known = &mut self.items[at];
+        known.own |= own;
+        known.mark = mark.unwrap_or(known.mark);
+        if let Some(title) = title {
+            known.title = title;
+        }
+    }
+
+    /// The items to show. The title of an earlier chat's item is unknown until a result lists it.
+    fn shown(&self) -> impl Iterator<Item = &TodoItem> {
+        let own = self.items.iter().filter(|item| item.own);
+        own.filter(|item| !item.title.is_empty())
     }
 
     /// A finished list goes when the next turn starts.
     pub(super) fn turn_started(&mut self) {
-        self.updates.clear();
-        if self.items.iter().all(TodoItem::is_closed) {
-            self.items.clear();
+        self.batch = Batch::default();
+        if self.shown().all(TodoItem::is_closed) {
+            self.items.iter_mut().for_each(|item| item.own = false);
+        }
+    }
+
+    /// Drops the list once the conversation holds no prompt. `/reset` keeps the session's ID.
+    pub(super) fn conversation_changed(&mut self, app: &App) {
+        let is_prompt = |message: &Message| message.role == hermes_core::MessageRole::User;
+        if !app.messages.iter().any(is_prompt) {
+            *self = Self::default();
         }
     }
 
@@ -109,11 +156,12 @@ impl TodoList {
 
     /// At most `rows` lines: the items in work whilst a turn runs, else only a count.
     fn lines(&self, working: bool, rows: usize) -> Vec<String> {
-        let total = self.items.len();
+        let items: Vec<_> = self.shown().collect();
+        let total = items.len();
         if total == 0 || rows == 0 {
             return Vec::new();
         }
-        let done = self.items.iter().filter(|item| item.is_closed()).count();
+        let done = items.iter().filter(|item| item.is_closed()).count();
         if !working {
             let mut line = format!(" ▸ To-do ({done}/{total})");
             if done < total {
@@ -122,13 +170,13 @@ impl TodoList {
             return vec![line];
         }
         let room = MAX_ITEMS_SHOWN.min(rows - 1);
-        let first_open = self.items.iter().position(|item| !item.is_closed());
+        let first_open = items.iter().position(|item| !item.is_closed());
         // The first open item stays in view, below the last closed one if there is room for both.
         let start = first_open
             .unwrap_or(total)
             .saturating_sub(usize::from(room > 1))
             .min(total.saturating_sub(room));
-        let shown = self.items.iter().skip(start).take(room);
+        let shown = items.iter().skip(start).take(room);
         let items = shown.map(|item| format!("   [{}] {}", item.mark, item.title));
         std::iter::once(format!(" ▾ To-do ({done}/{total})"))
             .chain(items)

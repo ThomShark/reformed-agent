@@ -305,6 +305,7 @@ pub(in crate::tui) fn finish_slash_command(
     draft_saved: bool,
     now: Instant,
 ) {
+    state.todos.conversation_changed(app);
     let same_session = app.session_id == earlier.session_id;
     if !same_session && draft_saved {
         // Unsent text is the draft of the session it was typed in, and of no other.

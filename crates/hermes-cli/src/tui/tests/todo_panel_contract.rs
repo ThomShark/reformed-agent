@@ -14,14 +14,29 @@ fn finished(todos: &mut TodoList, result: Value) {
     todos.on_event(&json!({"ui_event": "tool_complete", "todo": result}));
 }
 
-/// A list of `(title, status)`, whose IDs are their places.
+fn created(todos: &mut TodoList, id: &str, title: &str) {
+    finished(todos, json!({"status": "ok", "id": id, "title": title}));
+}
+
+fn updated(todos: &mut TodoList, id: &str) {
+    finished(
+        todos,
+        json!({"status": "ok", "id": id, "action": "updated"}),
+    );
+}
+
+/// A list of `(title, status)` that this chat created, whose IDs are their places.
 fn list(items: &[(&str, &str)]) -> TodoList {
     let mut todos = TodoList::default();
-    let items = items.iter().enumerate();
-    let items = items.map(
-        |(id, (title, status))| json!({"id": id.to_string(), "title": title, "status": status}),
-    );
-    finished(&mut todos, json!({"todos": items.collect::<Vec<_>>()}));
+    for (id, (title, status)) in items.iter().enumerate() {
+        let id = id.to_string();
+        created(&mut todos, &id, title);
+        started(
+            &mut todos,
+            json!({"action": "update", "id": id, "status": status}),
+        );
+        updated(&mut todos, &id);
+    }
     todos
 }
 
@@ -36,10 +51,7 @@ fn the_list_follows_the_calls_of_the_tool() {
         ("c", "Rest"),
         ("d", " \u{200b}\n"),
     ] {
-        finished(
-            &mut todos,
-            json!({"status": "ok", "id": id, "title": title}),
-        );
+        created(&mut todos, id, title);
     }
     assert_eq!(
         todos.lines(true, 9),
@@ -65,12 +77,9 @@ fn the_list_follows_the_calls_of_the_tool() {
         json!({"action": "update", "id": "c", "title": "Never"}),
     );
     started(&mut todos, json!({"action": "list", "id": "c"}));
-    assert_eq!(todos.updates.len(), 3);
+    assert_eq!(todos.batch.updates.len(), 3);
     for id in ["b", "a", "unknown"] {
-        finished(
-            &mut todos,
-            json!({"status": "ok", "id": id, "action": "updated"}),
-        );
+        updated(&mut todos, id);
     }
     // A failed call, and an update of an item that the list has not shown.
     finished(&mut todos, Value::Null);
@@ -87,45 +96,99 @@ fn the_list_follows_the_calls_of_the_tool() {
     assert_eq!(todos.lines(false, 9), [" ▸ To-do (1/3) · 2 still pending"]);
 
     todos.turn_started();
-    assert!(todos.updates.is_empty());
     finished(
         &mut todos,
         json!({"todos": [
             {"id": "b", "title": "Water all pots", "status": "completed"},
             {"id": "c", "title": "", "status": "cancelled"},
-            {"id": "e", "title": "Sweep", "status": "pending"},
         ]}),
     );
     assert_eq!(
         todos.lines(true, 9),
         [
-            " ▾ To-do (3/4)",
+            " ▾ To-do (3/3)",
             "   [x] Rake leaves",
             "   [x] Water all pots",
-            "   [-] Rest",
-            "   [ ] Sweep"
+            "   [-] Rest"
         ]
     );
 }
 
 #[test]
-fn an_update_that_succeeds_after_a_failed_one_is_shown() {
-    let mut todos = list(&[("Rake", "pending")]);
+fn a_list_result_adds_no_item_of_another_chat() {
+    let mut todos = TodoList::default();
+    let old = |n: usize, status: &str| json!({"id": format!("old{n}"), "title": format!("Old {n}"), "status": status});
+    let listed = |status| json!({"todos": (0..8).map(|n| old(n, status)).collect::<Vec<_>>()});
+    finished(&mut todos, listed("pending"));
+    assert!(todos.lines(true, 9).is_empty());
+    created(&mut todos, "new", "Fix the parser");
+    finished(&mut todos, listed("pending"));
     started(
         &mut todos,
-        json!({"action": "update", "id": "0", "status": "in_progress"}),
+        json!({"action": "update", "id": "new", "status": "in_progress"}),
     );
-    finished(&mut todos, Value::Null);
-    started(
-        &mut todos,
-        json!({"action": "update", "id": "0", "status": "completed"}),
-    );
+    updated(&mut todos, "new");
+    let new = "   [>] Fix the parser";
+    assert_eq!(todos.lines(true, 9), [" ▾ To-do (0/1)", new]);
+
+    // This chat takes on 2 older items. One of them was never listed, so it has no title yet.
+    for id in ["old3", "older"] {
+        started(
+            &mut todos,
+            json!({"action": "update", "id": id, "status": "completed"}),
+        );
+        updated(&mut todos, id);
+    }
+    let old = "   [x] Old 3";
+    assert_eq!(todos.lines(true, 9), [" ▾ To-do (1/2)", old, new]);
     finished(
         &mut todos,
-        json!({"status": "ok", "id": "0", "action": "updated"}),
+        json!({"todos": [{"id": "older", "title": "Older", "status": "completed"}]}),
     );
-    assert_eq!(todos.lines(false, 9), [" ▸ To-do (1/1)"]);
-    assert!(todos.updates.is_empty());
+    let older = "   [x] Older";
+    assert_eq!(todos.lines(true, 9), [" ▾ To-do (2/3)", old, new, older]);
+}
+
+#[test]
+fn the_arguments_of_a_failed_update_never_show() {
+    let status = json!({"action": "update", "id": "0", "status": "completed"});
+    let title = json!({"action": "update", "id": "0", "title": "Rake it all"});
+    let both = [" ▾ To-do (1/1)", "   [x] Rake it all"];
+    let neither = [" ▾ To-do (0/1)", "   [ ] Rake"];
+    let retried = [" ▾ To-do (0/1)", "   [ ] Rake it all"];
+
+    // The failed call came first.
+    let mut todos = list(&[("Rake", "pending")]);
+    started(&mut todos, status.clone());
+    finished(&mut todos, Value::Null);
+    started(&mut todos, title.clone());
+    updated(&mut todos, "0");
+    assert_eq!(todos.lines(true, 9), retried);
+
+    // A stop kept its result away.
+    let mut todos = list(&[("Rake", "pending")]);
+    started(&mut todos, status.clone());
+    todos.turn_started();
+    started(&mut todos, title.clone());
+    updated(&mut todos, "0");
+    assert_eq!(todos.lines(true, 9), retried);
+
+    // 2 calls ran at once. One result does not say which of them it is for.
+    for (succeeds, shown) in [(false, neither), (true, both)] {
+        let mut todos = list(&[("Rake", "pending")]);
+        started(&mut todos, status.clone());
+        started(&mut todos, title.clone());
+        updated(&mut todos, "0");
+        assert_eq!(todos.lines(true, 9), neither);
+        // Other events change nothing.
+        todos.on_event(&json!({"ui_event": "status", "message": "Working"}));
+        if succeeds {
+            updated(&mut todos, "0");
+        } else {
+            finished(&mut todos, Value::Null);
+        }
+        assert_eq!(todos.lines(true, 9), shown);
+    }
 }
 
 #[test]
@@ -135,8 +198,8 @@ fn a_finished_list_goes_with_the_next_turn_and_an_open_one_stays() {
     for todos in [&mut open, &mut closed] {
         todos.turn_started();
     }
-    assert_eq!(open.items.len(), 2);
-    assert!(closed.items.is_empty());
+    assert_eq!(open.lines(false, 9), [" ▸ To-do (1/2) · 1 still pending"]);
+    assert!(closed.lines(false, 9).is_empty());
 }
 
 #[test]
@@ -289,4 +352,73 @@ fn an_earlier_sessions_list_goes_before_the_first_draw() {
     assert!(!shown.concat().contains("To-do"));
     // The list left no gap above the message box.
     assert!(shown[19].starts_with('└'), "{}", shown[19]);
+}
+
+#[test]
+fn a_command_that_empties_the_conversation_drops_the_list() {
+    if !crate::isolated_test_profile::enter(
+        "tui::todo_panel::tests::a_command_that_empties_the_conversation_drops_the_list",
+    ) {
+        return;
+    }
+    let mut app = build_test_app(&hermes_config::hermes_home());
+    // Without a screen, `/reset` is refused.
+    let (events, _lane) = mpsc::unbounded_channel::<Event>();
+    app.set_stream_handle(Some(events.into()));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let count = " ▸ To-do (1/2) · 1 still pending".to_string();
+    let open = |app: &App| {
+        let mut state = TuiState {
+            todos: list(&[("Rake", "completed"), ("Rest", "pending")]),
+            ..TuiState::default()
+        };
+        state.todos.enter(&app.session_id, true);
+        state
+    };
+    let settle = |app: &mut App, state: &mut TuiState, earlier: &queued_messages::Conversation| {
+        finish_slash_command(app, state, Ok(()), earlier, true, Instant::now());
+    };
+    for command in ["/reset", "/undo"] {
+        app.messages = vec![Message::user("one"), Message::user("two")];
+        let earlier = queued_messages::Conversation::of(&app);
+        let mut state = open(&app);
+        // As after `/compress`, which keeps only the last prompt.
+        app.messages = vec![Message::system("summary"), Message::user("two")];
+        settle(&mut app, &mut state, &earlier);
+        assert!(screen(&app, &mut state, 60, 24).contains(&count));
+
+        runtime.block_on(app.handle_input(command)).unwrap();
+        assert_eq!(app.session_id, earlier.session_id);
+        settle(&mut app, &mut state, &earlier);
+        let shown = screen(&app, &mut state, 60, 24).concat();
+        assert!(!shown.contains("To-do"), "{command}: {shown}");
+    }
+
+    // An edit of the first prompt starts the conversation again.
+    app.session_id = "edited".to_string();
+    app.messages = vec![Message::user("one"), Message::assistant("two")];
+    hermes_agent::SessionPersistence::new(&app.state_root)
+        .persist_session(
+            &app.session_id,
+            &app.messages,
+            None,
+            Some("cli"),
+            None,
+            None,
+        )
+        .unwrap();
+    let mut state = open(&app);
+    let press = |code| KeyEvent::new(code, KeyModifiers::NONE);
+    for _ in 0..2 {
+        state.handle_key(press(KeyCode::Esc), &mut app);
+    }
+    state.handle_modal_key(press(KeyCode::Enter));
+    runtime
+        .block_on(process_modal_confirm(&mut state, &mut app))
+        .unwrap();
+    assert_eq!(state.todos.lines(false, 9), [count]);
+    state.input = "another one".to_string();
+    assert!(state.backtrack_settle_submit(&mut app));
+    assert!(app.messages.is_empty(), "{}", state.status_message);
+    assert!(state.todos.lines(false, 9).is_empty());
 }
