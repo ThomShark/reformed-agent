@@ -46,8 +46,8 @@ async fn press(app: &mut App, state: &mut TuiState, code: KeyCode) {
     dispatch_modal_action(action, app, state).await.unwrap();
 }
 
-fn screen(app: &App, state: &mut TuiState) -> Vec<String> {
-    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+fn screen(app: &App, state: &mut TuiState, width: u16) -> Vec<String> {
+    let mut terminal = Terminal::new(TestBackend::new(width, 30)).unwrap();
     let theme = Theme::default_theme();
     terminal
         .draw(|frame| {
@@ -56,7 +56,7 @@ fn screen(app: &App, state: &mut TuiState) -> Vec<String> {
         })
         .unwrap();
     let buffer = terminal.backend().buffer();
-    let rows = buffer.content().chunks(100);
+    let rows = buffer.content().chunks(width.into());
     rows.map(|row| row.iter().map(|cell| cell.symbol()).collect())
         .collect()
 }
@@ -179,20 +179,22 @@ async fn rows_are_running_first_then_the_last_that_ended_and_at_most_20() {
     let records = SubAgentRecords::of(&app);
     let labels = || -> Vec<String> {
         let rows = rows(&records, now);
-        rows.into_iter().map(|row| row.label).collect()
+        rows.into_iter()
+            .map(|row| format!("{} • {}", row.label, row.detail))
+            .collect()
     };
-    let long = format!("running for 30s • chat model • {}", "x".repeat(200));
+    let long = format!("running for 30s • {}", "x".repeat(200));
     assert_eq!(
         labels(),
         [
-            "running for 0s • chat model • Check the fixtures",
-            &truncate_chars(&long, 200),
-            "running for 2m • small:1 • Red line two",
-            "failed after 10s • chat model • Check the fixtures",
-            "finished after 2h • chat model • Check the fixtures",
-            "timed out after 10m • chat model • Check the fixtures",
-            "interrupted after an unknown time • chat model • Check the fixtures",
-            "cancelled after 45s • chat model • Check the fixtures",
+            "running for 0s • Check the fixtures • chat model",
+            &format!("{} • chat model", truncate_chars(&long, 200)),
+            "running for 2m • Red line two • small:1",
+            "failed after 10s • Check the fixtures • chat model",
+            "finished after 2h • Check the fixtures • chat model",
+            "timed out after 10m • Check the fixtures • chat model",
+            "interrupted after ? • Check the fixtures • chat model",
+            "cancelled after 45s • Check the fixtures • chat model",
         ]
     );
 
@@ -227,7 +229,7 @@ async fn keys_only_move_through_the_list_and_each_row_is_one_line() {
     assert!(!can_submit_input(&mut app, &mut state));
     assert_eq!(wait_for_rows(&mut state).await.len(), 2);
 
-    let rows = screen(&app, &mut state);
+    let rows = screen(&app, &mut state, 100);
     let first = rows
         .iter()
         .position(|row| row.contains("1. running for") && row.contains("Check the fixtures"))
@@ -257,6 +259,59 @@ async fn keys_only_move_through_the_list_and_each_row_is_one_line() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_row_shows_status_time_task_and_model_at_80_columns() {
+    if !crate::isolated_test_profile::enter(
+        "tui::sub_agent_list::tests::a_row_shows_status_time_task_and_model_at_80_columns",
+    ) {
+        return;
+    }
+    let app = new_app().await;
+    let now = Timestamp::now();
+    let ago = |seconds: i64| now - SignedDuration::from_secs(seconds);
+    let long_model = "anthropic/claude-opus-5.6-with-a-long-name".repeat(9);
+    let wide_task = "\u{8868}".repeat(120);
+    for (name, status, started, ended, task, model) in [
+        (
+            "a.json",
+            "timeout",
+            900,
+            Some(300),
+            "Compare the retry limits of both clients",
+            "google/gemini-3-flash-preview",
+        ),
+        ("b.json", "started", 500, None, &wide_task, &long_model),
+        (
+            "c.json",
+            "completed",
+            700,
+            Some(690),
+            "Check the fixtures",
+            "small:1",
+        ),
+    ] {
+        let mut record = sub_agent_record(&app.session_id, status, ago(started));
+        record["ended_at"] = json!(ended.map(|ended| ago(ended).to_string()));
+        record["task"] = json!(task);
+        record["model"] = json!(model);
+        save_sub_agent(&app, name, &record);
+    }
+    let mut state = TuiState::default();
+    open(&mut state, &app);
+    wait_for_rows(&mut state).await;
+
+    let rows = screen(&app, &mut state, 80);
+    let shown = |text: &str| rows.iter().filter(|row| row.contains(text)).count();
+    for text in [
+        "▶   1. timed out after 10m • Compare the re… • google/gemini-3-flash-…  │",
+        "    2. interrupted after ? • \u{8868}",
+        "\u{8868} … • anthropic/claude-opus-…  │",
+        "    3. finished after 10s • Check the fixtures • small:1  ",
+    ] {
+        assert_eq!(shown(text), 1, "{text}: {rows:#?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_chat_without_sub_agents_says_so_and_a_closed_list_stays_closed() {
     if !crate::isolated_test_profile::enter(
         "tui::sub_agent_list::tests::a_chat_without_sub_agents_says_so_and_a_closed_list_stays_closed",
@@ -267,7 +322,7 @@ async fn a_chat_without_sub_agents_says_so_and_a_closed_list_stays_closed() {
     let mut state = TuiState::default();
     open(&mut state, &app);
     assert!(wait_for_rows(&mut state).await.is_empty());
-    let rows = screen(&app, &mut state);
+    let rows = screen(&app, &mut state, 100);
     let empty = "This chat has not started any sub-agents";
     assert!(rows.iter().any(|row| row.contains(empty)), "{rows:#?}");
 
@@ -290,7 +345,7 @@ async fn an_approval_prompt_comes_before_the_list() {
     let params = json!({"command": "chmod 777 no-such-fixture"});
     let (request, mut answered) = ApprovalRequest::new(params, "/srv".to_string());
     state.approvals.push(request);
-    let rows = screen(&app, &mut state);
+    let rows = screen(&app, &mut state, 100);
     assert!(rows
         .iter()
         .any(|row| row.contains("▶ Refuse    Allow once")));
@@ -301,7 +356,7 @@ async fn an_approval_prompt_comes_before_the_list() {
         let key = TerminalEvent::Key(KeyEvent::new(code, KeyModifiers::NONE));
         let read_at = shown + Duration::from_secs(seconds);
         assert!(approval_prompt::intercept(key, &mut state, read_at).is_none());
-        screen(&app, &mut state);
+        screen(&app, &mut state, 100);
         state.approvals.shown(read_at);
     }
     assert_eq!(answered.try_recv(), Ok(true));

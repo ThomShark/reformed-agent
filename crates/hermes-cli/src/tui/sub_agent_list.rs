@@ -13,7 +13,7 @@ use super::*;
 use crate::app::SubAgentRecords;
 
 const MAX_ROWS: usize = 20;
-/// More than the widest picker shows. A task can be very long.
+/// More than the widest picker shows. A task or a model name can be very long.
 const MAX_ROW_CHARS: usize = 200;
 
 pub(super) fn is_list_command(input: &str) -> bool {
@@ -64,14 +64,18 @@ fn rows(records: &SubAgentRecords, now: Timestamp) -> Vec<PickerItem> {
     let shown = found.iter().take(MAX_ROWS);
     shown
         .map(|(running, record)| PickerItem {
-            label: row(record, *running, now),
-            detail: String::new(),
+            label: clean(&label(record, *running, now)),
+            detail: clean(record.model.as_deref().unwrap_or("chat model")),
             value: record.sub_agent_id.clone(),
         })
         .collect()
 }
 
-fn row(record: &SubAgentLineage, running: bool, now: Timestamp) -> String {
+fn clean(text: &str) -> String {
+    truncate_chars(&crate::kanban::sanitize_text(text), MAX_ROW_CHARS)
+}
+
+fn label(record: &SubAgentLineage, running: bool, now: Timestamp) -> String {
     let status = match record.status {
         SubAgentStatus::Started if running => "running for",
         SubAgentStatus::Started => "interrupted after",
@@ -81,14 +85,12 @@ fn row(record: &SubAgentLineage, running: bool, now: Timestamp) -> String {
         SubAgentStatus::Timeout => "timed out after",
     };
     let end = if running { Some(now) } else { record.ended_at };
-    let time = end.map_or("an unknown time".to_string(), |end| {
+    let time = end.map_or("?".to_string(), |end| {
         let seconds = end.duration_since(record.started_at).as_secs_f64();
         // The clock can be set back.
         format_duration_compact(seconds.max(0.0))
     });
-    let model = record.model.as_deref().unwrap_or("chat model");
-    let row = format!("{status} {time} • {model} • {}", record.task);
-    truncate_chars(&crate::kanban::sanitize_text(&row), MAX_ROW_CHARS)
+    format!("{status} {time} • {}", record.task)
 }
 
 #[cfg(test)]
