@@ -234,6 +234,57 @@ fn a_message_that_the_agent_changed_keeps_its_time() {
 }
 
 #[test]
+fn a_shortened_chat_keeps_its_command_lines_in_place_and_no_old_time() {
+    if !crate::isolated_test_profile::enter(
+        "tui::rendering::message_times::tests::a_shortened_chat_keeps_its_command_lines_in_place_and_no_old_time",
+    ) {
+        return;
+    }
+    let mut app = build_test_app(&hermes_config::hermes_home());
+    let (events, _shown) = tokio::sync::mpsc::unbounded_channel();
+    app.set_stream_handle(Some(crate::tui::StreamHandle::from(events)));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    app.messages = [turn("one"), turn("two"), turn("three")].concat();
+    for (command, args) in [
+        ("/compress", &[][..]),
+        ("/steer", &["short"]),
+        ("/steer", &["clear"]),
+    ] {
+        app.push_ui_user(command);
+        let line = crate::commands::handle_slash_command(&mut app, command, args);
+        runtime.block_on(line).unwrap();
+    }
+    assert_eq!(app.messages.len(), 3);
+    app.messages.extend(turn("four"));
+    let shown = app.transcript_messages();
+    let users = shown
+        .iter()
+        .filter(|msg| msg.role == hermes_core::MessageRole::User);
+    let users: Vec<_> = users.filter_map(|msg| msg.content.as_deref()).collect();
+    assert_eq!(users, ["three", "/compress", "/steer", "/steer", "four"]);
+
+    // The agent can shorten the chat during a turn too, and then none of its times is sure.
+    app.ui_messages.clear();
+    app.messages = [turn("one"), turn("two")].concat();
+    let mut state = drawn_with(&app, 4);
+    let mut run = |messages: Vec<Message>, compressed_transcripts| {
+        app.apply_agent_result_and_persist(hermes_core::AgentResult {
+            messages,
+            compressed_transcripts,
+            ..Default::default()
+        })
+        .unwrap();
+        forget_redone_times(&mut state, &mut app);
+        app.messages.push(Message::user("next"));
+        draw(&app, &mut state);
+        shown_times(&state)
+    };
+    let long = [turn("one"), turn("two")].concat();
+    assert_eq!(run(long.clone(), Vec::new()), ["1", "2", "3", "4", "now"]);
+    assert_eq!(run(long[..2].to_vec(), vec![long]), ["", "", "now"]);
+}
+
+#[test]
 fn a_new_or_reset_chat_shows_no_time_of_the_old_one() {
     if !crate::isolated_test_profile::enter(
         "tui::rendering::message_times::tests::a_new_or_reset_chat_shows_no_time_of_the_old_one",

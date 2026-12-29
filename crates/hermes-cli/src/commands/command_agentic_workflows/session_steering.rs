@@ -183,6 +183,7 @@ fn set_session_steer(app: &mut App, steer: Option<String>) {
             "{SESSION_STEER_PREFIX}{steer_text}"
         )));
     }
+    app.move_ui_to_current_messages();
 }
 
 fn current_session_steer(app: &App) -> Option<String> {

@@ -22,12 +22,6 @@ impl App {
     /// A slash command, as `commands::is_slash_command` defines it, is run.
     /// Any other text is sent as a user message to the agent.
     pub async fn handle_input(&mut self, input: &str) -> Result<(), AgentError> {
-        let line = input.trim();
-        if self.stream_handle.is_some()
-            && crate::commands::is_slash_command(line, Some(&self.config))
-        {
-            self.push_ui_user(line);
-        }
         self.handle_input_with_charge_key(input, None).await
     }
 

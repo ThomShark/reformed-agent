@@ -42,6 +42,14 @@ impl App {
         self.ui_messages.retain(|m| m.insert_at <= cap);
     }
 
+    /// After a command shortened the conversation, keep its line and the others past the end there.
+    pub(crate) fn move_ui_to_current_messages(&mut self) {
+        let end = self.messages.len();
+        for line in &mut self.ui_messages {
+            line.insert_at = line.insert_at.min(end);
+        }
+    }
+
     /// Add what one agent run spent to the session's running total, which
     /// seeds the next run's cost guard. Call once for every run, whether or
     /// not its result is applied.
@@ -81,6 +89,9 @@ impl App {
         mut result: hermes_core::AgentResult,
     ) -> Result<(), AgentError> {
         let compressed = std::mem::take(&mut result.compressed_transcripts);
+        if !compressed.is_empty() {
+            self.history_redone_from = Some(0);
+        }
         self.apply_agent_result(result);
         self.persist_compressed_session_snapshot(&compressed).map(|_| ())
     }
