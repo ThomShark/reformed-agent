@@ -76,6 +76,8 @@ When resuming a previous session (`hermes resume` or `hermes resume <id>`), the 
 
 ## Keybindings
 
+`/help` lists the keys for the input box after the commands.
+
 | Key | Action |
 |-----|--------|
 | `Enter` | Send message |
