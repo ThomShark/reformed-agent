@@ -168,13 +168,50 @@ impl TuiState {
         self.cursor_position = Self::row_col_to_byte_offset(&self.input, row, usize::MAX);
     }
 
+    /// Deletes from the cursor to where `motion` takes it. When it is already there, `at_edge`
+    /// runs instead.
+    fn delete_to(&mut self, motion: fn(&mut Self), at_edge: fn(&mut Self)) {
+        let from = Self::clamp_char_boundary(&self.input, self.cursor_position);
+        motion(self);
+        let to = self.cursor_position;
+        if from == to {
+            at_edge(self);
+            return;
+        }
+        self.cursor_position = from.min(to);
+        self.input.replace_range(from.min(to)..from.max(to), "");
+    }
+
     pub(super) fn apply_editor_input(&mut self, key: KeyEvent) {
         use crossterm::event::{KeyCode, KeyModifiers};
         if let Some(ch) = typed_char(&key) {
             self.insert_char_at_cursor(ch);
             return;
         }
+        let held = key.modifiers & !KeyModifiers::SHIFT;
+        let ctrl = held == KeyModifiers::CONTROL;
+        let alt = held == KeyModifiers::ALT;
         match key.code {
+            KeyCode::Char('w') if ctrl => {
+                self.delete_to(Self::move_cursor_word_left, Self::delete_before_cursor);
+            }
+            KeyCode::Backspace if ctrl || alt => {
+                self.delete_to(Self::move_cursor_word_left, Self::delete_before_cursor);
+            }
+            KeyCode::Char('d') if alt => {
+                self.delete_to(Self::move_cursor_word_right, Self::delete_after_cursor);
+            }
+            KeyCode::Delete if ctrl || alt => {
+                self.delete_to(Self::move_cursor_word_right, Self::delete_after_cursor);
+            }
+            KeyCode::Char('u') if ctrl => {
+                self.delete_to(Self::move_cursor_to_line_start, Self::delete_before_cursor);
+            }
+            KeyCode::Char('k') if ctrl => {
+                self.delete_to(Self::move_cursor_to_line_end, Self::delete_after_cursor);
+            }
+            KeyCode::Left | KeyCode::Char('b') if alt => self.move_cursor_word_left(),
+            KeyCode::Right | KeyCode::Char('f') if alt => self.move_cursor_word_right(),
             KeyCode::Backspace => self.delete_before_cursor(),
             KeyCode::Delete => self.delete_after_cursor(),
             KeyCode::Left => self.move_cursor_left(),
@@ -202,9 +239,11 @@ impl TuiState {
         if normalized.is_empty() {
             return;
         }
+        let before = (self.input.clone(), self.cursor_position);
         let at = Self::clamp_char_boundary(&self.input, self.cursor_position);
         self.input.insert_str(at, &normalized);
         self.cursor_position = at.saturating_add(normalized.len());
+        self.remember_edit(before);
         self.selection_anchor = None;
         self.refresh_completions();
     }
@@ -238,7 +277,7 @@ impl TuiState {
         let chars: Vec<(usize, char)> = self.input.char_indices().collect();
         let mut idx = chars
             .iter()
-            .position(|(byte, _)| *byte > self.cursor_position)
+            .position(|(byte, _)| *byte >= self.cursor_position)
             .unwrap_or(chars.len());
         while idx < chars.len() && chars[idx].1.is_whitespace() {
             idx += 1;

@@ -15,6 +15,9 @@ pub struct TuiState {
     pub input: String,
     /// Cursor position within the input buffer (byte offset).
     pub cursor_position: usize,
+    /// The text and cursor before each edit, oldest first, and those that an undo replaced.
+    pub(super) undo: Vec<(String, usize)>,
+    pub(super) redo: Vec<(String, usize)>,
     /// Auto-completion suggestions (populated in Command mode).
     pub completions: Vec<String>,
     /// Currently selected completion index (if any).
@@ -172,6 +175,8 @@ impl Default for TuiState {
             mode: InputMode::Insert,
             input: String::new(),
             cursor_position: 0,
+            undo: Vec::new(),
+            redo: Vec::new(),
             completions: Vec::new(),
             completion_index: None,
             scroll_offset: 0,

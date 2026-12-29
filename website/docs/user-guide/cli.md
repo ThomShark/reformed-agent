@@ -80,6 +80,11 @@ When resuming a previous session (`hermes resume` or `hermes resume <id>`), the 
 |-----|--------|
 | `Enter` | Send message |
 | `Ctrl+J` | New line (multi-line input). `Shift+Enter` adds one too where the terminal [reports it apart from `Enter`](#shiftenter-compatibility). `Alt+Enter` sends the message |
+| `Ctrl+Z` / `Ctrl+Y` | Undo or redo an edit in the input box |
+| `Ctrl+A` / `Ctrl+E` | Go to the start or end of the line. With an empty input box, `Ctrl+E` expands or collapses the tool cards |
+| `Alt+B` / `Alt+F` | Go back or forward 1 word. `←` and `→` do the same with `Alt` or `Ctrl` |
+| `Ctrl+W` / `Alt+D` | Delete the word before or after the cursor. `Backspace` and `Delete` do the same with `Alt` or `Ctrl` where the terminal reports it |
+| `Ctrl+U` / `Ctrl+K` | Delete to the start or end of the line |
 | `Ctrl+G` | Jump to the latest message and redraw the chat |
 | `Ctrl+X` | With an empty input box, take back the newest [waiting message](#messages-typed-during-a-reply) for editing |
 | `Ctrl+C` | Stop the running reply or tool and keep the chat open. After a 1-second pause with nothing running, exit |
@@ -89,7 +94,6 @@ When resuming a previous session (`hermes resume` or `hermes resume <id>`), the 
 | `Ctrl+L` | Show or hide the activity lane |
 | `Ctrl+O` | Switch the activity lane between live and cockpit |
 | `Ctrl+D` | Switch between the compact and the detailed chat |
-| `Ctrl+E` | Expand or collapse the tool cards |
 | `Ctrl+T` | Show or hide timestamps |
 | `Tab` | Autocomplete slash commands |
 | `Esc` `Esc` | Rewind to an earlier prompt. On an idle, empty prompt the first `Esc` shows `esc again to edit previous message` (any other key cancels it; there is no time limit) and the second opens a picker of this session's prompts, newest first. `Enter` puts the chosen prompt back in the input for editing and removes nothing yet. Sending the edit cuts the conversation back to just before that prompt (the later messages are archived, as with `/undo`) and sends the new text. If the saved session cannot be rewound, or the conversation changed after the pick, nothing is removed and the edit stays in the input. `Esc` `Esc` again, an empty submit or a slash command cancels and removes nothing. Ignored while the agent is running. Only the conversation rewinds; files are not restored. |
@@ -268,7 +272,7 @@ The CLI shows animated feedback as the agent works:
 ⟳⠴ PROCESSING 2.4s [··████······] phase-driven | INSERT | 12 msgs | 3f2a9c1e
 ```
 
-**Tool calls in the chat** (`Ctrl+E` expands or collapses the tool cards):
+**Tool calls in the chat** (with an empty input box, `Ctrl+E` expands or collapses the tool cards):
 ```
     ↳ 💻 terminal ls -la
     [tool card: collapsed | 12 lines | Ctrl+E toggles]

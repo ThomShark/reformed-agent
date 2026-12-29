@@ -109,11 +109,17 @@ impl TuiState {
         if key.code != crossterm::event::KeyCode::Esc || self.mode != InputMode::Insert {
             self.backtrack_unprime();
         }
-        match self.mode {
+        if self.handle_undo_key(&key, app) {
+            return false;
+        }
+        let before = (self.input.clone(), self.cursor_position);
+        let quit = match self.mode {
             InputMode::Normal => self.handle_normal_key(key, app),
             InputMode::Insert => self.handle_insert_key(key, app),
             InputMode::Command => self.handle_command_key(key, app),
-        }
+        };
+        self.remember_edit(before);
+        quit
     }
 
     fn handle_normal_key(&mut self, key: KeyEvent, _app: &mut App) -> bool {
@@ -394,7 +400,8 @@ impl TuiState {
                 };
                 true
             }
-            KeyCode::Char('e') => {
+            // With text in the box, Ctrl+E goes to the end of the line.
+            KeyCode::Char('e') if self.input.is_empty() => {
                 if self.expanded_tool_cards.insert("__all__".to_string()) {
                     self.status_message = "Expanded tool cards".to_string();
                 } else {
