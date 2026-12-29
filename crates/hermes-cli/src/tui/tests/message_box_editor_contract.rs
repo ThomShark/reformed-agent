@@ -92,8 +92,7 @@ fn the_editor_opens_for_the_prompt_command_and_its_text_is_sent_or_kept() {
         assert!(state.status_message.contains(notice));
         assert_eq!(state.status_message.is_empty(), notice.is_empty());
         // An Enter meant for the editor does not send what waits, and the unsent text returns.
-        let passes = key_passes(&mut state, KeyCode::Enter, Instant::now());
-        assert_eq!(passes, shown == "unsent");
+        assert!(!key_passes(&mut state, KeyCode::Enter, Instant::now()));
         state.take_message(&mut app);
         assert_eq!(state.input == "unsent", shown != "unsent");
     }
@@ -125,4 +124,42 @@ async fn ctrl_c_held_in_the_editor_does_not_close_the_chat() {
         handle_ctrl_c(&mut app, &mut state, &mut None, &mut lane, read_at).await;
         assert_eq!(app.running, open);
     }
+}
+
+#[tokio::test]
+async fn enter_rests_when_a_command_leaves_text_in_the_box() {
+    if !crate::isolated_test_profile::enter(
+        "tui::tests::enter_rests_when_a_command_leaves_text_in_the_box",
+    ) {
+        return;
+    }
+    let (mut app, _server, _) = queue_app().await;
+    let mut state = TuiState::default();
+    press_keys(&mut app, &mut state, "half").await;
+
+    // One that the interface runs, a picked answer, and one that takes 2 seconds.
+    let read_at = Instant::now();
+    assert!(key_passes(&mut state, KeyCode::Enter, read_at));
+    assert!(try_handle_tui_slash_command(&mut app, &mut state, "/timestamps status").await);
+    assert!(!key_passes(&mut state, KeyCode::Enter, read_at));
+    let mut asked = TuiState::default();
+    assert!(try_handle_tui_slash_command(&mut app, &mut asked, "/ask Which? | a | b").await);
+    press_keys(&mut app, &mut asked, "⏎").await;
+    assert_eq!(asked.input, "Which?\nAnswer: a");
+    assert!(!key_passes(&mut asked, KeyCode::Enter, read_at));
+
+    let first = app.session_id.clone();
+    let store = app.state_root.join("composer-drafts.json");
+    let mut now = Instant::now();
+    for (command, saved, shown) in [("/status", true, "half"), ("/new", false, "half")] {
+        now += Duration::from_secs(2);
+        std::fs::write(&store, "{").unwrap();
+        let earlier = queued_messages::Conversation::of(&app);
+        let result = app.handle_input(command).await;
+        finish_slash_command(&mut app, &mut state, result, &earlier, saved, now);
+        assert_eq!(state.input, shown, "{command}");
+        let soon = now + Duration::from_millis(499);
+        assert!(!key_passes(&mut state, KeyCode::Enter, soon), "{command}");
+    }
+    assert_ne!(app.session_id, first);
 }

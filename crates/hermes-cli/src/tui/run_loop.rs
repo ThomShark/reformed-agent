@@ -697,6 +697,7 @@ pub(super) async fn dispatch_modal_action(
             process_modal_confirm(state, app).await?;
             if state.input != input_before_confirm {
                 persist_tui_composer_draft(app, state);
+                state.rest_if_filled(Instant::now());
             }
         }
         ModalAction::DisconnectProvider => {
@@ -724,6 +725,12 @@ pub(super) async fn try_handle_tui_slash_command(
     state: &mut TuiState,
     input: &str,
 ) -> bool {
+    let handled = run_tui_slash_command(app, state, input).await;
+    state.rest_if_filled(Instant::now());
+    handled
+}
+
+async fn run_tui_slash_command(app: &mut App, state: &mut TuiState, input: &str) -> bool {
     let Some((cmd, args)) = parse_slash_parts(input) else {
         return false;
     };

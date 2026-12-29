@@ -311,6 +311,8 @@ pub(in crate::tui) fn finish_slash_command(
         // Unsent text is the draft of the session it was typed in, and of no other.
         state.start_afresh(String::new());
     }
+    // An undone turn leaves the waiting messages where they are.
+    let mut keeps_queue = false;
     match result {
         Ok(()) => {
             state.finish_processing_cycle("✔ completed in");
@@ -319,14 +321,8 @@ pub(in crate::tui) fn finish_slash_command(
                 persist_tui_composer_draft(app, state);
                 state.status_message =
                     "Prompt restored for editing. Press Enter to send.".to_string();
-                state.approvals.composer_filled(now);
-                if same_session {
-                    // An undone turn leaves the waiting messages where they are.
-                    return;
-                }
-            } else if !same_session && restore_tui_composer_draft(app, state) {
-                state.approvals.composer_filled(now);
-            } else {
+                keeps_queue = same_session;
+            } else if same_session || !restore_tui_composer_draft(app, state) {
                 state.status_message.clear();
             }
         }
@@ -337,11 +333,14 @@ pub(in crate::tui) fn finish_slash_command(
             app.push_ui_assistant(format!("Error: {}", e));
         }
     }
-    queued_messages::settle_conversation(app, state, earlier, draft_saved, now);
+    if !keeps_queue {
+        queued_messages::settle_conversation(app, state, earlier, draft_saved);
+    }
     if !same_session && !draft_saved && !state.input.is_empty() {
         // The text could not be saved for its own session, so it is now a draft of this one.
         persist_tui_composer_draft(app, state);
     }
+    state.rest_if_filled(now);
 }
 
 pub(in crate::tui) fn should_route_prompt_via_managed_agent(

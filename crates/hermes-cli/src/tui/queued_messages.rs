@@ -284,7 +284,6 @@ pub(super) fn settle_conversation(
     state: &mut TuiState,
     earlier: &Conversation,
     draft_saved: bool,
-    now: Instant,
 ) {
     if state.queued.waiting.is_empty() || Conversation::of(app).continues(earlier) {
         return;
@@ -297,7 +296,6 @@ pub(super) fn settle_conversation(
     };
     if same_session || !draft_saved {
         state.start_afresh(unsent_text(state));
-        state.approvals.composer_filled(now);
     }
     state.queued = QueuedMessages::default();
     state.status_message = status.to_string();

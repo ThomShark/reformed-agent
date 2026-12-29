@@ -240,8 +240,11 @@ impl TuiState {
         input: &str,
         edited: Result<Option<String>, AgentError>,
     ) -> String {
-        // A second or a held Ctrl+C was for the editor and must not close the chat.
-        self.stopped_at = Some(Instant::now());
+        // Keys that come now were for the editor. A second or a held Ctrl+C must not close the chat,
+        // and Enter must not send what is in the box.
+        let closed = Instant::now();
+        self.stopped_at = Some(closed);
+        self.approvals.composer_filled(closed);
         let (kept, notice) = match edited {
             Ok(Some(text)) if !commands::is_slash_command(&text, Some(&app.config)) => return text,
             Ok(Some(text)) => (Some(text), "Press Enter to run this command".to_string()),
@@ -253,7 +256,6 @@ impl TuiState {
         };
         if let Some(kept) = kept {
             self.put_before_message(kept);
-            self.approvals.composer_filled(Instant::now());
         }
         self.status_message = notice;
         String::new()
@@ -395,10 +397,16 @@ impl TuiState {
         let message = self.input.clone();
         self.show_text_set_aside();
         self.remember_edit(before);
-        if !self.input.is_empty() {
-            self.approvals.composer_filled(Instant::now());
-        }
+        self.rest_if_filled(Instant::now());
         message
+    }
+
+    /// Makes Enter and Esc wait if there is text in the box after a send, a command or a picker, as
+    /// a key that was meant for those must not act on it.
+    pub(super) fn rest_if_filled(&mut self, now: Instant) {
+        if !self.input.is_empty() {
+            self.approvals.composer_filled(now);
+        }
     }
 
     /// The texts of the box that are not sent yet: those set aside, then the one that shows.

@@ -407,7 +407,7 @@ async fn a_waiting_message_never_follows_the_user_to_another_conversation() {
         commands::handle_slash_command(&mut app, command, &[])
             .await
             .unwrap();
-        queued_messages::settle_conversation(&app, &mut state, &earlier, true, Instant::now());
+        queued_messages::settle_conversation(&app, &mut state, &earlier, true);
 
         let stays = command == "/status";
         assert_eq!(queue_shows(&state, "1 not sent: two"), stays, "{command}");
@@ -451,7 +451,7 @@ async fn a_waiting_message_never_follows_the_user_to_another_conversation() {
         state.begin_processing_cycle("fixture");
         queue_enter(&mut app, &mut state, "waits");
         of(&mut app, &prompts);
-        queued_messages::settle_conversation(&app, &mut state, &earlier, true, Instant::now());
+        queued_messages::settle_conversation(&app, &mut state, &earlier, true);
         assert_eq!(queue_shows(&state, "waits"), stays, "{prompts:?}");
     }
 }
