@@ -3,6 +3,7 @@
 
 //! The prompts that Up brings back, saved in the profile for the next start.
 
+use std::fs::{create_dir_all, File, OpenOptions};
 use std::io;
 use std::path::Path;
 use std::time::Duration;
@@ -18,8 +19,10 @@ const MAX_PROMPTS: usize = 1000;
 /// A longer prompt, such as a pasted log, is not saved.
 const MAX_PROMPT_BYTES: usize = 16 * 1024;
 const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
-/// How long a save waits for another program. The interface stands still in the meantime.
-const LOCK_WAIT: Duration = Duration::from_millis(200);
+/// How often a save tries again whilst another program has the file, and how long it waits each
+/// time. The interface stands still in the meantime.
+const LOCK_RETRIES: u32 = 20;
+const LOCK_PAUSE: Duration = Duration::from_millis(10);
 
 /// The saved prompts, oldest first. Each is a run of lines that start with `+`. Any other line,
 /// damaged or not, only ends the prompt before it.
@@ -48,8 +51,7 @@ pub(crate) fn save(path: &Path, prompt: &str) -> io::Result<()> {
         return Ok(());
     }
     // Held until the file is replaced, so that 2 chats cannot drop each other's prompt.
-    let _lock = hermes_config::loader::lock_for_update_within(path, LOCK_WAIT)
-        .map_err(|err| io::Error::other(err.to_string()))?;
+    let _lock = lock(path)?;
     let mut prompts = load(path)?;
     if prompts.last().is_some_and(|last| last == prompt) {
         return Ok(());
@@ -62,6 +64,24 @@ pub(crate) fn save(path: &Path, prompt: &str) -> io::Result<()> {
         .collect();
     hermes_config::atomic_write_owner_only(path, text.as_bytes())
         .map_err(|err| io::Error::other(err.to_string()))
+}
+
+/// Locks the empty file beside `path`, as `path` itself is replaced by each save.
+fn lock(path: &Path) -> io::Result<File> {
+    path.parent().map_or(Ok(()), create_dir_all)?;
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.with_added_extension("lock"))?;
+    for _ in 0..LOCK_RETRIES {
+        if file.try_lock().is_ok() {
+            return Ok(file);
+        }
+        std::thread::sleep(LOCK_PAUSE);
+    }
+    file.try_lock()?;
+    Ok(file)
 }
 
 /// Whether a prompt holds a credential, or is a command that names one, such as
@@ -153,7 +173,7 @@ mod tests {
         let start = std::time::Instant::now();
         assert!(save(&path, "skipped").is_err());
         let waited = start.elapsed();
-        assert!(waited >= LOCK_WAIT, "{waited:?}");
+        assert!(waited >= LOCK_PAUSE * LOCK_RETRIES, "{waited:?}");
         // Far below the 15 seconds that other files wait, even on a slow computer.
         assert!(waited < Duration::from_secs(5), "{waited:?}");
         drop(held);

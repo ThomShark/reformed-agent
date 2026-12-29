@@ -41,13 +41,8 @@ fn lock_path(target: &Path) -> PathBuf {
 /// returned file from before the read until after the atomic replacement.
 /// Keep the sibling lock file in place so queued writers share one lock.
 pub fn lock_for_update(target: &Path) -> Result<File, ConfigError> {
-    lock_for_update_within(target, LOCK_TIMEOUT)
-}
-
-/// As [`lock_for_update`], but gives up once `wait` has passed.
-pub fn lock_for_update_within(target: &Path, wait: Duration) -> Result<File, ConfigError> {
     fs::create_dir_all(target_parent(target)).map_err(io_to_config_error)?;
-    lock_profile(target, wait)
+    lock_profile(target, LOCK_TIMEOUT)
 }
 
 fn lock_profile(target: &Path, timeout: Duration) -> Result<File, ConfigError> {
