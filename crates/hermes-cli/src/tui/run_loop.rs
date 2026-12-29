@@ -303,21 +303,8 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
                     continue;
                 };
                 match event {
-                    TerminalEvent::Paste(text) => {
-                        if state.modal_active() {
-                            state.status_message = "Paste ignored while picker is open".to_string();
-                        } else {
-                            let line_count = text.lines().count().max(1);
-                            state.insert_paste_at_cursor(&text);
-                            persist_typed_composer_draft(&app, &mut state);
-                            state.status_message = format!("Pasted {} line(s)", line_count);
-                        }
-                        needs_redraw = true;
-                        continue;
-                    }
-                    TerminalEvent::Typed(text) => {
-                        state.type_text(&text, &mut app, read_at);
-                        persist_typed_composer_draft(&app, &mut state);
+                    TerminalEvent::Paste(_) | TerminalEvent::Typed(_) => {
+                        state.add_text(event, &mut app, read_at);
                         needs_redraw = true;
                     }
                     TerminalEvent::Key(key) => {

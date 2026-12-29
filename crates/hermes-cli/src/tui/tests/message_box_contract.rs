@@ -157,7 +157,7 @@ fn a_line_pasted_as_keys_only_filters_a_picker() {
             panic!("a line and Enter");
         };
         assert_eq!((text.as_str(), enter.code), (line, KeyCode::Enter));
-        state.type_text(text, &mut app, now);
+        state.add_text(TerminalEvent::Typed(text.clone()), &mut app, now);
         key_passes(state, KeyCode::Enter, now)
     };
     let picker = |kind| {
@@ -198,11 +198,26 @@ fn a_line_pasted_as_keys_only_filters_a_picker() {
     let later = now + Duration::from_millis(400);
     state.approvals.composer_filled(later);
     state.history_search_active = true;
-    state.type_text("old", &mut app, now);
+    state.add_text(TerminalEvent::Typed("old".to_string()), &mut app, now);
     let soon = now + Duration::from_millis(600);
     assert!(!key_passes(&mut state, KeyCode::Enter, soon));
 
-    // A key on its own stays a key.
+    // A picker ignores a paste of any other kind.
+    state = TuiState::default();
+    state.open_modal(picker(PickerKind::ModelProvider));
+    let lines = TerminalEvent::Paste("one\ntwo".to_string());
+    state.add_text(lines, &mut app, now);
+    assert_eq!(state.status_message, "Paste ignored while picker is open");
+    assert!(state.input.is_empty());
+
+    // Keys that come after an Enter are joined as well. A key on its own stays a key.
+    let keys = ['\r', 'a', 'b'].map(|ch| match ch {
+        '\r' => TerminalEvent::Key(KeyEvent::from(KeyCode::Enter)),
+        ch => TerminalEvent::Key(KeyEvent::from(KeyCode::Char(ch))),
+    });
+    let joined = message_box::join_typed(keys.into_iter());
+    assert!(matches!(joined.as_slice(),
+        [TerminalEvent::Key(_), TerminalEvent::Typed(text)] if text == "ab"));
     let single = console_events("d");
     assert!(matches!(single.as_slice(), [TerminalEvent::Key(_)]));
 }

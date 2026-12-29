@@ -103,7 +103,7 @@ When resuming a previous session (`hermes resume` or `hermes resume <id>`), the 
 | `Esc` `Esc` | With text in the input box, clear it. One `Esc` keeps the text, and `Ctrl+Z` brings cleared text back |
 | `Esc` `Esc` with an empty input box | Rewind to an earlier prompt. On an idle, empty prompt the first `Esc` shows `esc again to edit previous message` (any other key cancels it; there is no time limit) and the second opens a picker of this session's prompts, newest first. `Enter` puts the chosen prompt back in the input for editing and removes nothing yet. Sending the edit cuts the conversation back to just before that prompt (the later messages are archived, as with `/undo`) and sends the new text. If the saved session cannot be rewound, or the conversation changed after the pick, nothing is removed and the edit stays in the input. `Esc` `Esc` again, an empty submit or a slash command cancels and removes nothing. Ignored while the agent is running. Only the conversation rewinds; files are not restored. |
 
-**Multiline paste.** When you paste a multi-line block, the whole text goes into the input box with its line breaks. Nothing is sent until you press `Enter`. Text pasted into an open picker only filters its list.
+**Multiline paste.** When you paste a multi-line block, the whole text goes into the input box with its line breaks. Nothing is sent until you press `Enter`. An open picker ignores pasted text and says 'Paste ignored while picker is open'. The exception is 1 line pasted in a Windows console, which only filters the picker's list.
 
 **Markdown in replies.** The chat draws headings, lists, tables and code blocks with terminal styling. A single query (`hermes chat -q`) prints the reply as the model wrote it.
 
