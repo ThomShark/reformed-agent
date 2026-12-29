@@ -28,7 +28,8 @@ pub(crate) struct SubAgentRecords {
 
 impl SubAgentRecords {
     pub(crate) fn of(app: &App) -> Self {
-        // The clock can have been set back since the start, and new records follow it.
+        // The clock can have been set back since the start, and new records follow it. One left by a
+        // crash within the time it was set back then also counts, until its limit has passed.
         let start_by_clock_now = Timestamp::now() - app.process_clock.elapsed();
         Self {
             dir: app.state_root.join("subagents"),
