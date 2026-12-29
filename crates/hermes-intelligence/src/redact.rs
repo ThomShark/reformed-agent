@@ -577,6 +577,16 @@ mod tests {
     use hermes_core::MessageRole;
 
     #[test]
+    fn a_credential_is_told_from_personal_data() {
+        assert!(holds_credential(&format!(
+            "my key is sk-{}",
+            "a1b2".repeat(8)
+        )));
+        assert!(!holds_credential("call +61412345678"));
+        assert!(!holds_credential(""));
+    }
+
+    #[test]
     fn test_redact_api_key() {
         let redactor = Redactor::new();
         let text = "My key is sk-abc123def456ghi789jkl012mno345";
