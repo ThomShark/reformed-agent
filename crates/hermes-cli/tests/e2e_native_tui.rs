@@ -291,6 +291,15 @@ async fn native_tui_gives_the_prompt_editor_the_terminal_and_takes_it_back() {
     assert!(handed_over.windows(8).any(|bytes| bytes == b"\x1b[?1049l"));
     assert_eq!(terminal_flags(&terminal), initial_flags);
 
+    // Ctrl+C stops the editor only. The chat stays open with the message.
+    terminal.write_all(b"\x03").unwrap();
+    let taken_back = read_until(&mut terminal, b"Could").await;
+    assert!(taken_back.windows(8).any(|bytes| bytes == b"\x1b[?1049h"));
+    let (reopened, _) = read_for(&mut terminal, b"editor-ready", Duration::from_secs(1)).await;
+    assert!(!reopened, "the editor opened again by itself");
+    terminal.write_all(b"\r").unwrap();
+    read_until(&mut terminal, b"editor-ready").await;
+
     // The editor gets the keys. A command from it runs only after Enter.
     terminal.write_all(b"/edited-command\n").unwrap();
     read_until(&mut terminal, b"\x1b[?1049h").await;

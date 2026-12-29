@@ -573,6 +573,7 @@ fn stopping_or_closing_refuses_every_command() {
         (ctrl_c(), false, false),
         (ctrl_c(), true, true),
         (TerminalEvent::Shutdown, false, true),
+        (TerminalEvent::Interrupt, false, true),
     ] {
         // Even before the prompt is drawn.
         let mut screen = Screen::new(80, 24);

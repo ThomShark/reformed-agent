@@ -471,6 +471,16 @@ fn the_editor_opens_for_the_prompt_command_and_its_text_is_sent_or_kept() {
     }
 }
 
+#[test]
+fn ctrl_c_in_the_editor_is_not_for_the_chat() {
+    let closed = Instant::now();
+    let earlier = closed.checked_sub(Duration::from_millis(1)).unwrap();
+    assert!(was_for_editor(Some(closed), earlier));
+    assert!(was_for_editor(Some(closed), closed + STOP_COOLDOWN / 2));
+    assert!(!was_for_editor(Some(closed), closed + STOP_COOLDOWN));
+    assert!(!was_for_editor(None, closed));
+}
+
 #[tokio::test]
 async fn unsent_text_survives_a_queued_prompt_a_command_and_a_restart() {
     if !crate::isolated_test_profile::enter(

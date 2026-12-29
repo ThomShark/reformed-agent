@@ -294,9 +294,9 @@ pub(super) fn intercept(
             state.status_message = PASTE_IGNORED.to_string();
             None
         }
-        TerminalEvent::Shutdown => {
+        TerminalEvent::Interrupt | TerminalEvent::Shutdown => {
             state.approvals.queue.clear();
-            Some(TerminalEvent::Shutdown)
+            Some(event)
         }
         other => Some(other),
     }

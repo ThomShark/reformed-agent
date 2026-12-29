@@ -112,6 +112,8 @@ pub(super) enum TerminalEvent {
     Paste(String),
     /// 2 or more typed characters that were read together.
     Typed(String),
+    /// Ctrl+C from outside the interface.
+    Interrupt,
     Shutdown,
 }
 
@@ -145,22 +147,32 @@ pub(crate) fn draw_slash_command_frame(
     Ok(key)
 }
 
+/// Whether a Ctrl+C read at `read_at` was for an editor that closed at `closed`. The terminal sends
+/// it to both programs.
+pub(super) fn was_for_editor(closed: Option<Instant>, read_at: Instant) -> bool {
+    closed.is_some_and(|closed| read_at.saturating_duration_since(closed) < STOP_COOLDOWN)
+}
+
+/// Waits for a signal that ends the interface. `interrupted` runs for each Ctrl+C.
 #[cfg(unix)]
 pub(super) async fn wait_for_unix_signal(
     sigint: std::io::Result<tokio::signal::unix::Signal>,
     sigterm: std::io::Result<tokio::signal::unix::Signal>,
     sighup: std::io::Result<tokio::signal::unix::Signal>,
+    interrupted: impl Fn(),
 ) {
     if let (Ok(mut sigint), Ok(mut sigterm), Ok(mut sighup)) = (sigint, sigterm, sighup) {
-        tokio::select! {
-            _ = sigint.recv() => {}
-            _ = sigterm.recv() => {}
-            _ = sighup.recv() => {}
+        loop {
+            tokio::select! {
+                Some(()) = sigint.recv() => interrupted(),
+                _ = sigterm.recv() => break,
+                _ = sighup.recv() => break,
+            }
         }
     }
 }
 
-pub(super) async fn shutdown_event() -> TerminalEvent {
+pub(super) async fn shutdown_event(interrupted: impl Fn()) -> TerminalEvent {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
@@ -168,11 +180,14 @@ pub(super) async fn shutdown_event() -> TerminalEvent {
             signal(SignalKind::interrupt()),
             signal(SignalKind::terminate()),
             signal(SignalKind::hangup()),
+            interrupted,
         )
         .await;
     }
     #[cfg(not(unix))]
-    let _ = tokio::signal::ctrl_c().await;
+    while tokio::signal::ctrl_c().await.is_ok() {
+        interrupted();
+    }
     TerminalEvent::Shutdown
 }
 
@@ -235,8 +250,13 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
     // Spawn OS signal bridge so terminal close / signal-driven shutdowns
     // unwind the TUI and return control cleanly.
     let signal_task = tokio::spawn(async move {
-        let _ = signal_sender.send((shutdown_event().await, Instant::now()));
+        let interrupted = || {
+            let _ = signal_sender.send((TerminalEvent::Interrupt, Instant::now()));
+        };
+        let shutdown = shutdown_event(interrupted).await;
+        let _ = signal_sender.send((shutdown, Instant::now()));
     });
+    let mut editor_closed = None;
 
     let mut frame_tick = tokio::time::interval(Duration::from_millis(60));
     frame_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -341,6 +361,7 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
                                 let edited = tui
                                     .hand_over(|| commands::compose_prompt_in_editor(&draft))
                                     .map_err(|e| AgentError::Config(e.to_string()))?;
+                                editor_closed = Some(Instant::now());
                                 input = state.edited_prompt(&app, &input, edited);
                                 draft_saved = persist_tui_composer_draft(&app, &mut state);
                             }
@@ -422,7 +443,8 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
                         }
                         needs_redraw = true;
                     }
-                    TerminalEvent::Shutdown => {
+                    TerminalEvent::Interrupt if was_for_editor(editor_closed, read_at) => {}
+                    TerminalEvent::Interrupt | TerminalEvent::Shutdown => {
                         queued_messages::interrupt(&app, &mut state);
                         abort_and_join_task(&mut active_agent_task).await;
                         finalize_interrupted_tui_session(&mut app, &mut state, "shutdown_signal");
