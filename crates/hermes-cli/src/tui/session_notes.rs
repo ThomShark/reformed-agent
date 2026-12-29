@@ -24,10 +24,18 @@ pub(super) fn show_setup_notice(app: &mut App) {
     {
         return;
     }
+    let (how, text) = match home_option(app) {
+        Some(home) => ("run this", format!("reformed {home}setup")),
+        None => (
+            "run `reformed setup` with `-C` and this folder",
+            app.state_root.display().to_string(),
+        ),
+    };
+    // A block of code is not wrapped early, so that it can be copied.
     app.push_ui_assistant(format!(
         "The model provider `{}` is not set up yet, so it cannot answer messages.\n\
-         Close this with `Ctrl+C` and run `reformed setup`, or type `/model` to choose \
-         another provider.",
+         Type `/model` to choose another one, or close this with `Ctrl+C` and {how}:\n\
+         ```\n{text}\n```",
         route.requested_provider
     ));
 }
@@ -42,6 +50,16 @@ fn quoted_for_any_shell(folder: &Path) -> Option<String> {
     // A Unix shell reads `\\` as 1 backslash and `\"` as a quotation mark.
     let is_literal = is_plain && !folder.contains("\\\\") && !folder.ends_with('\\');
     is_literal.then(|| format!("\"{folder}\""))
+}
+
+/// What a command needs to open the home of `app` from the shell that started it, if every shell
+/// reads that alike. `--profile` and the shell can both name a home, so only a home that nothing
+/// named is left out.
+fn home_option(app: &App) -> Option<String> {
+    if hermes_config::paths::explicit_home().is_none() {
+        return Some(String::new());
+    }
+    quoted_for_any_shell(&app.state_root).map(|folder| format!("-C {folder} "))
 }
 
 /// How to reopen the conversation just closed. Empty when nothing of it was saved, or when its
@@ -66,15 +84,10 @@ pub(super) fn resume_hint(app: &App) -> String {
     {
         return String::new();
     }
-    let usual_home = hermes_config::user_home_dir().join(".reformed-agent");
-    let home = if app.state_root == usual_home {
-        String::new()
-    } else if let Some(folder) = quoted_for_any_shell(&app.state_root) {
-        format!("-C {folder} ")
-    } else {
-        return format!("This session is saved as:\n  {id}\n");
-    };
-    format!("Resume this session with:\n  reformed {home}resume {id}\n")
+    match home_option(app) {
+        Some(home) => format!("Resume this session with:\n  reformed {home}resume {id}\n"),
+        None => format!("This session is saved as:\n  {id}\n"),
+    }
 }
 
 #[cfg(test)]

@@ -40,7 +40,24 @@ fn a_notice_explains_what_to_do_when_the_provider_is_not_set_up() {
     let shown = notices("openai:example-model");
     assert_eq!(shown.len(), 1);
     assert!(shown[0].starts_with("The model provider `openai` is not set up yet"));
-    assert!(shown[0].contains("run `reformed setup`"), "{shown:?}");
+    let end = format!(
+        "and run this:\n```\nreformed -C \"{}\" setup\n```",
+        app.state_root.display()
+    );
+    assert!(shown[0].ends_with(&end), "{shown:?}");
+
+    // A folder that shells read differently is shown as it is.
+    let mut last_notice = |folder: &str| {
+        app.state_root = folder.into();
+        show_setup_notice(&mut app);
+        app.ui_messages.pop().unwrap().message.content.unwrap()
+    };
+    let shown = last_notice("/a/it's");
+    let end = "run `reformed setup` with `-C` and this folder:\n```\n/a/it's\n```";
+    assert!(shown.ends_with(end), "{shown}");
+    std::env::remove_var("HERMES_HOME");
+    let shown = last_notice("/a/it's");
+    assert!(shown.ends_with("```\nreformed setup\n```"), "{shown}");
 }
 
 #[test]
@@ -55,6 +72,7 @@ fn the_exit_hint_names_a_saved_session_and_nothing_unsafe() {
     let mut app = build_test_app(&usual);
     app.state_root = usual;
     app.session_id = "2026_a-1.b".to_string();
+    std::env::remove_var("HERMES_HOME");
     let hint = "Resume this session with:\n  reformed resume 2026_a-1.b\n";
 
     // Nothing is saved, then only the snapshot from the start, then a chat with no prompt.
@@ -70,6 +88,10 @@ fn the_exit_hint_names_a_saved_session_and_nothing_unsafe() {
     app.messages.push(Message::user("hello"));
     app.persist_session_snapshot(None).unwrap();
     assert_eq!(resume_hint(&app), hint);
+    // `--profile default` or the shell named the usual home. The shell can name another one next.
+    std::env::set_var("HERMES_HOME", &app.state_root);
+    let named = format!("reformed -C \"{}\" resume", app.state_root.display());
+    assert_eq!(resume_hint(&app), hint.replace("reformed resume", &named));
 
     for unsafe_id in ["-C", "a b", "$(id)"] {
         std::fs::copy(
