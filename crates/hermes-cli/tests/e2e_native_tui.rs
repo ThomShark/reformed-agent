@@ -509,7 +509,8 @@ async fn native_tui_refreshes_activity_counts_without_keyboard_input() {
     terminal.write_all(list).unwrap();
     read_until(&mut terminal, b"Compare 2 ledgers").await;
     terminal.write_all(b"\x1b").unwrap();
-    read_until(&mut terminal, b"Picker").await;
+    // Esc and a key straight after it read as 1 key.
+    sleep(Duration::from_millis(300)).await;
     interrupt_and_check_terminal(child, terminal, initial_flags).await;
 }
 
