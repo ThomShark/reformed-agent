@@ -80,8 +80,7 @@ fn lock(path: &Path) -> io::Result<File> {
         }
         std::thread::sleep(LOCK_PAUSE);
     }
-    file.try_lock()?;
-    Ok(file)
+    file.try_lock().map(|()| file).map_err(io::Error::from)
 }
 
 /// Whether a prompt holds a credential, or is a command that names one, such as
