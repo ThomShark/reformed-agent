@@ -92,6 +92,34 @@ fn only_sub_agents_that_can_be_running_for_this_chat_are_counted() {
 }
 
 #[test]
+fn a_sub_agent_started_after_the_clock_was_set_back_is_counted() {
+    if !crate::isolated_test_profile::enter(
+        "app::sub_agents::tests::a_sub_agent_started_after_the_clock_was_set_back_is_counted",
+    ) {
+        return;
+    }
+    let mut app = build_minimal_test_app();
+    let now = Timestamp::now();
+    let ago = |seconds| now - SignedDuration::from_secs(seconds);
+    // The process has run for 30 seconds, and its clock was an hour fast when it started.
+    app.process_started_at = ago(30 - 3_600);
+    app.process_clock -= std::time::Duration::from_secs(30);
+    for (name, seconds) in [("crashed.json", 50), ("own.json", 10)] {
+        let record = sub_agent_record(&app.session_id, "started", ago(seconds));
+        save_sub_agent(&app, name, &record);
+        set_written(&app, name, ago(seconds));
+    }
+    assert_eq!(app.active_subagent_count(), 1);
+    let records = SubAgentRecords::of(&app);
+    let running = records.read(Timestamp::UNIX_EPOCH).into_iter();
+    let running: Vec<_> = running
+        .filter(|record| records.is_running(record, now))
+        .map(|record| record.started_at)
+        .collect();
+    assert_eq!(running, [ago(10)]);
+}
+
+#[test]
 fn a_sub_agent_runs_from_the_start_of_the_process_to_a_minute_past_its_limit() {
     let start = Timestamp::from_second(1_000_000).unwrap();
     let records = SubAgentRecords {

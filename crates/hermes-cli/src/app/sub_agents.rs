@@ -28,10 +28,12 @@ pub(crate) struct SubAgentRecords {
 
 impl SubAgentRecords {
     pub(crate) fn of(app: &App) -> Self {
+        // The clock can have been set back since the start, and new records follow it.
+        let start_by_clock_now = Timestamp::now() - app.process_clock.elapsed();
         Self {
             dir: app.state_root.join("subagents"),
             session_id: app.session_id.clone(),
-            process_started_at: app.process_started_at,
+            process_started_at: app.process_started_at.min(start_by_clock_now),
         }
     }
 
@@ -78,7 +80,7 @@ impl App {
         let records = SubAgentRecords::of(self);
         let now = Timestamp::now();
         records
-            .read(self.process_started_at)
+            .read(records.process_started_at)
             .iter()
             .filter(|record| records.is_running(record, now))
             .count()

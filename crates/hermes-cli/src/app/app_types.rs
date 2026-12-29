@@ -258,6 +258,9 @@ pub struct App {
     /// When this process started the application.
     pub(crate) process_started_at: jiff::Timestamp,
 
+    /// The same moment on a clock that nobody can set back.
+    pub(crate) process_clock: Instant,
+
     /// Whether the application loop is still running.
     pub running: bool,
 
@@ -377,6 +380,7 @@ impl Clone for App {
             ui_messages: self.ui_messages.clone(),
             session_id: self.session_id.clone(),
             process_started_at: self.process_started_at,
+            process_clock: self.process_clock,
             running: self.running,
             current_model: self.current_model.clone(),
             last_usage: self.last_usage.clone(),
