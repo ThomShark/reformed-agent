@@ -302,8 +302,8 @@ pub struct App {
     pub pending_image_hint: Option<String>,
     /// Optional durable objective for the current interactive session.
     pub session_objective: Option<String>,
-    /// Where in `messages` a command such as `/retry` or `/load` began to send or load them again,
-    /// until the TUI has read it.
+    /// Where in `transcript_messages` a command such as `/retry` or `/load` began to send or load
+    /// them again, until the TUI has read it.
     pub(crate) history_redone_from: Option<usize>,
     /// User text staged back into the composer by commands such as `/undo`.
     pending_input_prefill: Option<String>,

@@ -31,7 +31,6 @@ pub(in crate::tui) fn render_messages(
         height: inner.height,
     };
     let transcript = app.transcript_messages();
-    enter_session(app, state, &transcript);
     if transcript.is_empty() && !state.processing && state.stream_buffer.is_empty() {
         if let Some((art, cross_width, cross_height)) =
             crate::banner::reformed_cross_for(inner.width, inner.height)

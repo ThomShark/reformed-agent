@@ -88,8 +88,6 @@ pub struct TuiState {
     pub(super) message_times: Vec<(u64, Option<jiff::Timestamp>)>,
     /// The day whose messages show no date.
     pub(super) labels_day: jiff::civil::Date,
-    /// The session that `message_times` belongs to.
-    pub(super) entered_session: String,
     /// Animation frame index for companion pet rendering.
     pub(super) pet_frame: usize,
     /// When the current processing cycle started.
@@ -220,7 +218,6 @@ impl Default for TuiState {
             expanded_tool_cards: HashSet::new(),
             message_times: Vec::new(),
             labels_day: jiff::Zoned::now().date(),
-            entered_session: String::new(),
             pet_frame: 0,
             processing_started_at: None,
             last_progress_pulse_at: None,

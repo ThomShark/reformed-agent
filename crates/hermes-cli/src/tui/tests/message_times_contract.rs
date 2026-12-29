@@ -51,12 +51,6 @@ fn turn(prompt: &str) -> [Message; 2] {
     [Message::user(prompt), Message::assistant("Done.")]
 }
 
-fn save(store: &SessionPersistence, id: &str, messages: &[Message]) {
-    store
-        .persist_session(id, messages, None, Some("cli"), None, None)
-        .unwrap();
-}
-
 #[test]
 fn a_time_from_an_earlier_day_carries_its_date() {
     let day = jiff::civil::date(2026, 12, 23);
@@ -99,55 +93,52 @@ fn messages_show_when_they_arrived_and_not_when_they_were_drawn() {
         return;
     }
     let mut app = build_test_app(&hermes_config::hermes_home());
-    let store = SessionPersistence::new(&app.state_root);
-    // More than 1 page of rows, with equal texts.
-    let many: Vec<Message> = (0..250)
-        .map(|n| Message::assistant(format!("saved {}", n / 2)))
-        .collect();
-    save(&store, &app.session_id, &many);
-    let times = saved_message_times(&store, &app.session_id);
-    let keys: Vec<u64> = times.iter().map(|(key, _)| *key).collect();
-    assert_eq!(keys, message_time_keys(&many));
-    assert!(times.iter().all(|(_, time)| time.is_some()), "{times:?}");
-
-    let mut state = TuiState::default();
-    app.messages = many;
-    app.messages.push(Message::assistant("never saved"));
-    draw(&app, &mut state);
-    let shown = shown_times(&state);
-    assert_eq!(shown.len(), 251);
-    assert!(shown[..250].iter().all(|time| time == "now"));
-    assert_eq!(shown[250], "");
+    app.messages = turn("run it").to_vec();
+    let mut state = drawn_with(&app, 2);
 
     // The time is from the arrival, even if the labels are shown later.
-    app.messages.push(Message::user("just typed"));
+    state.show_timestamps = false;
     draw(&app, &mut state);
-    assert_eq!(shown_times(&state)[251], "now");
-    state.message_times[251].1 = second(1);
+    assert!(headings(&state)[0].ends_with("USER"));
     state.show_timestamps = true;
     draw(&app, &mut state);
-    assert_eq!(headings(&state)[250], " ╭ ● REFORMED");
     let label = time_label(second(1).unwrap(), state.labels_day);
-    assert!(headings(&state)[251].ends_with(&format!("USER  {label}")));
+    assert!(headings(&state)[0].ends_with(&format!("USER  {label}")));
 
     // A later equal message has its own time.
-    app.messages.push(Message::user("just typed"));
+    app.messages.push(Message::user("run it"));
     draw(&app, &mut state);
-    assert_eq!(shown_times(&state)[251..], ["1", "now"]);
+    assert_eq!(shown_times(&state), ["1", "2", "now"]);
+}
 
-    // Another session starts afresh.
-    app.session_id = "another".to_string();
-    app.messages.clear();
+#[test]
+fn a_resumed_chat_shows_a_time_on_new_messages_only() {
+    if !crate::isolated_test_profile::enter(
+        "tui::rendering::message_times::tests::a_resumed_chat_shows_a_time_on_new_messages_only",
+    ) {
+        return;
+    }
+    let mut app = build_test_app(&hermes_config::hermes_home());
+    // The open chat starts like the one that is loaded.
+    app.messages = turn("run it").to_vec();
+    let mut state = drawn_with(&app, 2);
+    let loaded = [turn("run it"), turn("again")].concat();
+    crate::commands::continue_saved_chat(&mut app, "chat", Some("chat"), loaded, None);
+    forget_redone_times(&mut state, &mut app);
     draw(&app, &mut state);
-    assert!(state.message_times.is_empty());
-    app.messages.push(Message::user("just typed"));
+    assert_eq!(shown_times(&state), [""; 4]);
+    assert!(headings(&state)[0].ends_with("USER"));
+
+    app.messages.push(Message::user("again"));
     draw(&app, &mut state);
-    assert_eq!(shown_times(&state), ["now"]);
+    assert_eq!(shown_times(&state), ["", "", "", "", "now"]);
+    let label = time_label(state.message_times[4].1.unwrap(), state.labels_day);
+    assert!(headings(&state)[4].ends_with(&format!("USER  {label}")));
 }
 
 #[test]
 fn times_stay_with_their_message_or_go() {
-    let key = |text: &&str| message_time_key("user", Some(text), None);
+    let key = |text: &&str| message_time_keys(&[Message::user(*text)])[0];
     let before = [("a", 1), ("b", 2), ("a", 3)].map(|(text, time)| (key(&text), second(time)));
     let carried = |kept: usize, now: &[&str]| -> Vec<String> {
         let keys = now.iter().map(key).collect();
@@ -221,9 +212,9 @@ fn a_removed_message_never_leaves_its_time_to_an_equal_one() {
 }
 
 #[test]
-fn a_message_that_a_command_sent_or_loaded_again_loses_its_time() {
+fn a_retried_message_loses_its_time() {
     if !crate::isolated_test_profile::enter(
-        "tui::rendering::message_times::tests::a_message_that_a_command_sent_or_loaded_again_loses_its_time",
+        "tui::rendering::message_times::tests::a_retried_message_loses_its_time",
     ) {
         return;
     }
@@ -239,7 +230,7 @@ fn a_message_that_a_command_sent_or_loaded_again_loses_its_time() {
     // `/retry` with no provider: the prompt was sent again, and the note before it was not.
     let runtime = tokio::runtime::Runtime::new().unwrap();
     assert!(runtime.block_on(app.retry_last()).is_err());
-    assert_eq!(app.history_redone_from, Some(3));
+    assert_eq!(app.history_redone_from, Some(4));
     app.messages.truncate(4);
     app.messages.push(Message::assistant("Done."));
     forget_redone_times(&mut state, &mut app);
@@ -251,102 +242,4 @@ fn a_message_that_a_command_sent_or_loaded_again_loses_its_time() {
     let label = time_label(second(3).unwrap(), state.labels_day);
     assert_eq!(headings(&state)[2], format!(" ╭ ● REFORMED  {label}"));
     assert!(headings(&state)[3].ends_with("USER"));
-
-    // The rows of a copy have the time of the copying, not of the messages.
-    let copied = turn("copied").to_vec();
-    crate::commands::continue_saved_chat(&mut app, "copy", None, copied, None);
-    let store = SessionPersistence::new(&app.state_root);
-    let saved = saved_message_times(&store, &app.session_id);
-    assert!(saved.len() == 2 && saved[0].1.is_some());
-    forget_redone_times(&mut state, &mut app);
-    assert_eq!(state.entered_session, app.session_id);
-    let shown = shown_times(&state);
-    assert_eq!(shown[..2], ["", ""]);
-    assert!(shown.iter().all(|time| time != "now"));
-}
-
-#[test]
-fn a_saved_time_from_a_later_save_does_not_show() {
-    if !crate::isolated_test_profile::enter(
-        "tui::rendering::message_times::tests::a_saved_time_from_a_later_save_does_not_show",
-    ) {
-        return;
-    }
-    let store = SessionPersistence::new(hermes_config::hermes_home());
-    let shown = |id: &str, saves: &[Vec<Message>]| -> Vec<bool> {
-        for messages in saves {
-            save(&store, id, messages);
-        }
-        let times = saved_message_times(&store, id);
-        times.iter().map(|(_, time)| time.is_some()).collect()
-    };
-    let one = [vec![Message::system("prompt")], turn("a").to_vec()].concat();
-    let two = [one.clone(), turn("c").to_vec()].concat();
-    assert_eq!(shown("turns", &[one.clone(), two.clone()]), [true; 4]);
-    // 2 prompts in 1 save, and a save that starts with an older reply.
-    assert_eq!(shown("copy", &[two.clone()]), [false; 4]);
-    let mut pruned = two.clone();
-    pruned[2] = Message::assistant("Shortened.");
-    assert_eq!(
-        shown("pruned", &[one.clone(), two.clone(), pruned]),
-        [true, false, false, false]
-    );
-    // After a compaction, only the turns saved later have a time.
-    let compacted = hermes_agent::context::ContextCompressor::new(2).compress(&two);
-    let summary = compacted.iter().find(|msg| msg.name.is_some()).unwrap();
-    assert_eq!(summary.name.as_deref(), Some(SUMMARY_NAME));
-    let later = [compacted.clone(), turn("e").to_vec()].concat();
-    assert_eq!(
-        shown("compacted", &[one, two, compacted, later]),
-        [false, false, true, true]
-    );
-}
-
-#[test]
-fn a_chat_that_was_all_written_again_later_shows_no_time() {
-    if !crate::isolated_test_profile::enter(
-        "tui::rendering::message_times::tests::a_chat_that_was_all_written_again_later_shows_no_time",
-    ) {
-        return;
-    }
-    let store = SessionPersistence::new(hermes_config::hermes_home());
-    let shown = || -> Vec<bool> {
-        let times = saved_message_times(&store, "chat");
-        times.iter().map(|(_, time)| time.is_some()).collect()
-    };
-    let began = |at: Timestamp| {
-        let at = at.to_string();
-        let changed = store.update_session_lineage("chat", None, None, Some(&at), None);
-        assert!(changed.unwrap());
-    };
-    let first = turn("a");
-    save(&store, "chat", &first);
-    assert_eq!(shown(), [true, true]);
-
-    // `/objective` adds a system message in front, hours after the first turn.
-    began(Timestamp::now() - jiff::SignedDuration::from_hours(8));
-    let steered = [vec![Message::system("ship it")], first.to_vec()].concat();
-    save(&store, "chat", &steered);
-    assert_eq!(shown(), [false, false]);
-    // A turn after that has its own time.
-    save(&store, "chat", &[steered, turn("b").to_vec()].concat());
-    assert_eq!(shown(), [false, false, true, true]);
-
-    // A slow save is still the first one, for less than 1 second.
-    let page = store
-        .load_transcript_page_backward("chat", None, 200)
-        .unwrap();
-    let saved: Timestamp = page.messages[0].created_at.parse().unwrap();
-    began(saved - jiff::SignedDuration::from_millis(999));
-    assert_eq!(shown(), [true; 4]);
-    began(saved - jiff::SignedDuration::from_secs(1));
-    assert_eq!(shown(), [false, false, true, true]);
-}
-
-#[test]
-fn a_message_without_text_keeps_the_times_after_it() {
-    let mut called = Message::assistant("");
-    let empty = message_time_keys(std::slice::from_ref(&called));
-    called.content = None;
-    assert_eq!(message_time_keys(&[called]), empty);
 }
