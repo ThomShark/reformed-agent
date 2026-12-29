@@ -70,6 +70,37 @@ The bar is cut off at the width of the terminal.
 
 Use `/usage` for message counts, estimated tokens and the token counts your provider reported.
 
+### To-do List
+
+When the agent uses its `todo` tool, the list shows above the input box. It holds only the items that the agent created or updated in this chat, although all chats of a profile share 1 saved list.
+
+- During a turn, it shows up to 6 items around the first open one. `[ ]` is pending, `[>]` is in progress and `[x]` is completed
+- Between turns, it shrinks to 1 line that counts the items
+- A finished list goes when the next turn starts. An open one stays until you change the session or empty the conversation, as with `/new` or `/reset`
+- In a short window, the conversation keeps its space and the list shows fewer items or none
+
+### Folder and Branch
+
+The top border of the conversation shows the folder that relative file paths and `/diff` start from, then the Git branch in brackets. The folder is `terminal.cwd` if you set it, else the one you started the CLI in. With `hermes -w` it is the new worktree. A long folder or branch loses its start.
+
+No branch shows outside a Git repository or when a commit is checked out without a branch. Neither shows when the conversation is narrower than 56 columns. A change of branch shows within a few seconds.
+
+### Tab Title
+
+The CLI names the terminal tab with a mark, the session title, the model and the folder:
+
+```
+✓ Garden plan · claude-sonnet-4 · ~/projects/garden
+```
+
+| Mark | Meaning |
+|------|---------|
+| `✓` | Idle |
+| `⏳` | A turn or a command is running |
+| `⚠` | An approval or a question waits for your answer |
+
+Use `/title` to set the session title. A session without one shows only the model and the folder. Closing the CLI clears the tab title. To turn it off, set `HERMES_TUI_TAB_STATUS=0` before you start the CLI.
+
 ### Session Resume Display
 
 When resuming a previous session (`hermes resume` or `hermes resume <id>`), the chat shows the conversation history, followed by a line that names the session. See [Sessions — Conversation Recap on Resume](sessions.md#conversation-recap-on-resume) for details.
