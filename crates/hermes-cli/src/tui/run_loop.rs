@@ -697,13 +697,16 @@ pub(super) async fn dispatch_modal_action(
             process_modal_confirm(state, app).await?;
             if state.input != input_before_confirm {
                 persist_tui_composer_draft(app, state);
-                state.rest_if_filled(Instant::now());
             }
         }
         ModalAction::DisconnectProvider => {
             process_modal_disconnect(state, app).await?;
         }
         ModalAction::None => {}
+    }
+    // A key that is held or pressed twice in a picker must not send or clear unsent text.
+    if !state.modal_active() {
+        state.rest_if_filled(Instant::now());
     }
     Ok(())
 }

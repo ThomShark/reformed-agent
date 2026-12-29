@@ -422,6 +422,12 @@ fn only_typed_characters_extend_a_search() {
         assert_eq!(state.history_search_query, query, "{modifiers:?} {code:?}");
     }
     assert_eq!(state.activity_lane_open, lane_open);
+    // A shortcut leaves an edit of what was found alone.
+    state.history_search_query = "o".to_string();
+    state.insert_paste_at_cursor("er");
+    box_press(&mut state, &mut app, KeyCode::Char('w'), CTRL);
+    assert_eq!(state.input, "a@ber");
+    box_press(&mut state, &mut app, KeyCode::Char('z'), CTRL);
     box_press(&mut state, &mut app, KeyCode::Char('r'), CTRL);
     assert!(!state.history_search_active);
     let undone = box_press(&mut state, &mut app, KeyCode::Char('z'), CTRL);

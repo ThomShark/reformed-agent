@@ -334,12 +334,11 @@ impl TuiState {
         self.redo.clear();
     }
 
-    /// Puts unsent text in the box and sets aside what was there.
+    /// Puts unsent text in the box and sets aside what was there. An undo must not lose the text.
     pub(super) fn put_before_message(&mut self, text: String) {
-        let before = self.box_text();
         self.set_text_aside();
         self.recall(text);
-        self.remember_edit(before);
+        self.forget_edits();
     }
 
     /// Shows a sent prompt, from which Up and Down go on at `index`, and sets unsent text aside.
@@ -400,7 +399,10 @@ impl TuiState {
             }
             KeyCode::Char('u') if ctrl => self.history_search_query.clear(),
             KeyCode::Char('r') if ctrl => self.end_history_search(),
-            KeyCode::Char(_) => self.history_search_query.extend(typed_char(key)),
+            KeyCode::Char(_) => match typed_char(key) {
+                Some(ch) => self.history_search_query.push(ch),
+                None => return true,
+            },
             _ => return false,
         }
         self.show_history_match(app);

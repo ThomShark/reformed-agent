@@ -147,6 +147,15 @@ async fn enter_rests_when_a_command_leaves_text_in_the_box() {
     press_keys(&mut app, &mut asked, "⏎").await;
     assert_eq!(asked.input, "Which?\nAnswer: a");
     assert!(!key_passes(&mut asked, KeyCode::Enter, read_at));
+    // A picker that leaves the box as it was.
+    for leave in ["⎋", "⏎"] {
+        let mut picking = TuiState::default();
+        press_keys(&mut app, &mut picking, "half").await;
+        open_skin_modal(&mut picking);
+        press_keys(&mut app, &mut picking, leave).await;
+        assert!(!picking.modal_active());
+        assert!(!key_passes(&mut picking, KeyCode::Enter, read_at), "{leave}");
+    }
 
     let first = app.session_id.clone();
     let store = app.state_root.join("composer-drafts.json");

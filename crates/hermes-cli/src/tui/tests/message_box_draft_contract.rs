@@ -178,7 +178,7 @@ async fn text_that_a_sent_prompt_replaces_is_never_lost() {
     }
 
     // The prompt that `/undo` restores is unsent, edited or not.
-    for (edit, restored) in [("", "one"), ("!", "one!")] {
+    for (edit, restored) in [("", "one"), ("^z", "one"), ("!", "one!")] {
         app.messages = vec![Message::user("one")];
         app.input_history = vec!["/undo".to_string()];
         let mut state = TuiState::default();
@@ -239,10 +239,13 @@ async fn unsent_text_stays_in_the_session_it_was_typed_in() {
     // `/resume` looks for this file.
     app.persist_session_snapshot(None).unwrap();
     app.input_history = vec!["/new".to_string()];
-    press_keys(&mut app, &mut state, &format!("half↑⏎{undo}↓")).await;
-    assert_eq!(state.input, "");
+    press_keys(&mut app, &mut state, "half↑⏎").await;
     let second = app.session_id.clone();
-    assert_eq!([&first, &second].map(|id| draft_of(&app, id)), ["half", ""]);
+    for keys in ["^z", undo, "↓"] {
+        press_keys(&mut app, &mut state, keys).await;
+        assert_eq!(state.input, "", "{keys}");
+        assert_eq!([&first, &second].map(|id| draft_of(&app, id)), ["half", ""]);
+    }
 
     // The other session shows its own draft, or nothing once it has none.
     app.input_history = vec![format!("/resume {first}")];
@@ -260,7 +263,7 @@ async fn unsent_text_stays_in_the_session_it_was_typed_in() {
     let root = app.state_root.clone();
     assert!(crate::app::ComposerDraft::new(root, &second, String::new()).save());
     app.input_history = vec![format!("/resume {second}")];
-    press_keys(&mut app, &mut state, "↑⏎").await;
+    press_keys(&mut app, &mut state, "↑⏎^z").await;
     assert_eq!((app.session_id.as_str(), state.input.as_str()), (second.as_str(), ""));
     assert_eq!([&first, &second].map(|id| draft_of(&app, id)), ["half", ""]);
 
