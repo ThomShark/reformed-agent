@@ -295,6 +295,7 @@ impl TuiState {
 
     /// Shows a sent prompt, from which Up and Down go on at `index`, and sets unsent text aside.
     pub(super) fn recall_prompt(&mut self, prompt: &str, index: usize) {
+        self.cancel_rewind();
         self.set_text_aside();
         self.recall(prompt.to_string());
         self.set_aside.recalled = Some((index, prompt.into()));
@@ -325,6 +326,7 @@ impl TuiState {
             _ if self.set_aside.unsent.is_empty() => return,
             _ => {}
         }
+        self.cancel_rewind();
         if self.shows_unsent_text() {
             self.set_aside.unsent.insert(0, self.input.as_str().into());
         }

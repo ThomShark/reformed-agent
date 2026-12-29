@@ -473,6 +473,34 @@ async fn text_that_a_sent_prompt_replaces_is_never_lost() {
     assert_eq!((state.input.as_str(), state.cursor_position), ("half", 3));
 }
 
+#[tokio::test]
+async fn leaving_a_picked_prompt_ends_its_edit() {
+    if !crate::isolated_test_profile::enter("tui::tests::leaving_a_picked_prompt_ends_its_edit") {
+        return;
+    }
+    let (mut app, _server, _) = queue_app().await;
+    app.input_history = vec!["old".to_string()];
+    for (leave, sent, left) in [("↓", "half", None), ("↑", "old", Some("half"))] {
+        let mut state = TuiState::default();
+        press_keys(&mut app, &mut state, "half↑⎋⎋⎋⎋⏎").await;
+        assert_eq!(state.input, "one");
+        assert!(state.backtrack_edit.is_some());
+        assert_eq!(queue_draft(&app).as_deref(), Some("half"));
+
+        press_keys(&mut app, &mut state, leave).await;
+        assert_eq!(state.status_message, super::backtrack::BACKTRACK_EDIT_CANCELLED);
+        assert_eq!(press_keys(&mut app, &mut state, "⏎").await, [sent]);
+        assert_eq!(app.messages.len(), 1);
+        assert_eq!(queue_draft(&app).as_deref(), left);
+    }
+
+    // With nothing set aside, Down keeps the edit.
+    let mut state = TuiState::default();
+    press_keys(&mut app, &mut state, "⎋⎋⏎↓").await;
+    assert_eq!(state.input, "one");
+    assert!(state.backtrack_edit.is_some());
+}
+
 #[test]
 fn sent_prompts_are_there_after_a_restart() {
     if !crate::isolated_test_profile::enter("tui::tests::sent_prompts_are_there_after_a_restart") {
