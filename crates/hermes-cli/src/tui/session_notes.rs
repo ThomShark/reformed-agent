@@ -1,11 +1,36 @@
 // SPDX-License-Identifier: MIT
 // See LICENSE and NOTICE for copyright notices and Reformed Agent attribution.
 
-//! What the interface says after it closes.
+//! What the interface says as it opens and after it closes.
 
 use std::path::Path;
 
+use hermes_agent::vertex::VERTEX_PROVIDER_ID;
+use hermes_provider_runtime::provider_runtime_diagnostic_with_auth_resolver;
+
 use super::*;
+
+/// Tell a new user what to do when no model can answer.
+pub(super) fn show_setup_notice(app: &mut App) {
+    let route = provider_runtime_diagnostic_with_auth_resolver(
+        &app.config,
+        &app.current_model,
+        Some(&crate::app::provider_oauth_token_from_auth_state),
+    );
+    // Vertex can find its sign-in later, in a way that this check does not see.
+    if route.api_key_present
+        || route.local_no_key_allowed
+        || route.runtime_provider == VERTEX_PROVIDER_ID
+    {
+        return;
+    }
+    app.push_ui_assistant(format!(
+        "The model provider `{}` is not set up yet, so it cannot answer messages.\n\
+         Close this with `Ctrl+C` and run `reformed setup`, or type `/model` to choose \
+         another provider.",
+        route.requested_provider
+    ));
+}
 
 /// The folder as an argument that cmd.exe, PowerShell and Unix shells all read as written, if
 /// there is one.

@@ -214,6 +214,7 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
     if let Some(reason) = crate::skin_engine::active_skin_refusal() {
         app.push_ui_assistant(reason);
     }
+    session_notes::show_setup_notice(&mut app);
 
     // Spawn crossterm event reader on a dedicated thread. Crossterm polling and
     // reads are synchronous; running them on the Tokio runtime can make abort

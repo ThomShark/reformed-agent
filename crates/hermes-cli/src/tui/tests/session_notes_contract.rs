@@ -5,6 +5,45 @@ use super::*;
 use crate::tui::tests::build_test_app;
 
 #[test]
+fn a_notice_explains_what_to_do_when_the_provider_is_not_set_up() {
+    if !crate::isolated_test_profile::enter(
+        "tui::session_notes::tests::a_notice_explains_what_to_do_when_the_provider_is_not_set_up",
+    ) {
+        return;
+    }
+    let mut app = build_test_app(&hermes_config::hermes_home());
+    let made_up = hermes_config::LlmProviderConfig {
+        base_url: Some("https://models.example".into()),
+        api_key: Some("made-up".into()),
+        ..Default::default()
+    };
+    std::sync::Arc::make_mut(&mut app.config)
+        .llm_providers
+        .insert("custom".into(), made_up);
+    let mut notices = |model: &str| -> Vec<String> {
+        app.ui_messages.clear();
+        app.current_model = model.to_string();
+        show_setup_notice(&mut app);
+        let notes = app.ui_messages.iter();
+        notes
+            .filter_map(|note| note.message.content.clone())
+            .collect()
+    };
+    for ready in [
+        "custom:example-model",
+        "ollama-local:example-model",
+        "moa:default",
+        "vertex:example-model",
+    ] {
+        assert_eq!(notices(ready), [""; 0], "{ready}");
+    }
+    let shown = notices("openai:example-model");
+    assert_eq!(shown.len(), 1);
+    assert!(shown[0].starts_with("The model provider `openai` is not set up yet"));
+    assert!(shown[0].contains("run `reformed setup`"), "{shown:?}");
+}
+
+#[test]
 fn the_exit_hint_names_a_saved_session_and_nothing_unsafe() {
     if !crate::isolated_test_profile::enter(
         "tui::session_notes::tests::the_exit_hint_names_a_saved_session_and_nothing_unsafe",
