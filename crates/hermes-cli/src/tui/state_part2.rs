@@ -276,10 +276,9 @@ impl TuiState {
             // Ctrl+R toggles reverse-search across message input history.
             KeyCode::Char('r') if mods.contains(KeyModifiers::CONTROL) => {
                 if self.history_search_active {
-                    self.end_history_search(false);
+                    self.end_history_search();
                 } else {
                     self.history_search_active = true;
-                    self.before_search = Some(self.box_text());
                 }
                 false
             }
@@ -304,7 +303,7 @@ impl TuiState {
             }
             KeyCode::Esc => {
                 if self.history_search_active {
-                    self.end_history_search(true);
+                    self.end_history_search();
                     return false;
                 }
                 self.completions.clear();

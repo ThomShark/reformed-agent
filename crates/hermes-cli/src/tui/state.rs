@@ -20,8 +20,6 @@ pub struct TuiState {
     pub(super) redo: Vec<message_box::BoxText>,
     /// Unsent text that other text in the box hides for now.
     pub(super) set_aside: message_box::SetAside,
-    /// The box when the history search began.
-    pub(super) before_search: Option<message_box::BoxText>,
     /// The next Esc clears the box.
     pub(super) clear_primed: bool,
     /// Auto-completion suggestions (populated in Command mode).
@@ -184,7 +182,6 @@ impl Default for TuiState {
             undo: Vec::new(),
             redo: Vec::new(),
             set_aside: message_box::SetAside::default(),
-            before_search: None,
             clear_primed: false,
             completions: Vec::new(),
             completion_index: None,

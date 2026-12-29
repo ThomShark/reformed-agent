@@ -94,7 +94,7 @@ When resuming a previous session (`hermes resume` or `hermes resume <id>`), the 
 | `Ctrl+C` | Stop the running reply or tool and keep the chat open. After a 1-second pause with nothing running, exit |
 | `PgUp` / `PgDn`, `Ctrl+↑` / `Ctrl+↓` | Scroll the chat |
 | `Home` / `End` | Go to the oldest or the latest message |
-| `Ctrl+R` | Search earlier prompts. `Esc` ends the search and brings back the text that it replaced |
+| `Ctrl+R` | Search earlier prompts |
 | `Ctrl+L` | Show or hide the activity lane |
 | `Ctrl+O` | Switch the activity lane between live and cockpit |
 | `Ctrl+D` | Switch between the compact and the detailed chat |

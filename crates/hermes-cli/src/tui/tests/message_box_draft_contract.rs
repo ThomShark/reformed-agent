@@ -156,14 +156,15 @@ async fn text_that_a_sent_prompt_replaces_is_never_lost() {
         // An untouched prompt is not a draft.
         ("↑", "old", "", ""),
         ("↑↓", "", "", ""),
-        // A search sets text aside too. Esc brings it back and keeps what was typed since.
+        // A search sets text aside too. Esc and Ctrl+R keep what it found.
         ("half^rol", "old", "", "half"),
         ("half^rol⏎", "half", "old", "half"),
         ("half^rol⏎⏎", "", "old half", ""),
-        ("half^rol⎋", "half", "", "half"),
+        ("half^rol⎋", "old", "", "half"),
+        ("half^rol⎋↓", "half", "", "half"),
         ("half^rol^r", "old", "", "half"),
         ("half^rol^r↑↓↓", "half", "", "half"),
-        ("↑↑^rol⎋↓", "old", "", ""),
+        ("↑↑^rol⎋↓", "", "", ""),
         // Undo and redo keep what is set aside.
         ("half↑^z^y⏎", "half", "old", "half"),
         ("half↑⏎^z⏎", "half", "old old", "half"),
@@ -189,12 +190,6 @@ async fn text_that_a_sent_prompt_replaces_is_never_lost() {
         press_keys(&mut app, &mut state, "↓").await;
         assert_eq!(state.input, restored);
     }
-
-    // The cursor returns as well.
-    app.input_history = vec!["old".to_string()];
-    let mut state = TuiState::default();
-    press_keys(&mut app, &mut state, "half←^rol⎋").await;
-    assert_eq!((state.input.as_str(), state.cursor_position), ("half", 3));
 }
 
 #[tokio::test]

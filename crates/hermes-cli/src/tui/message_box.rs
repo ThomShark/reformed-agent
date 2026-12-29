@@ -375,30 +375,17 @@ impl TuiState {
         self.recall(text.as_deref().unwrap_or_default().to_string());
     }
 
-    /// Ends the history search. Esc also brings back what a match replaced.
-    pub(super) fn end_history_search(&mut self, restore: bool) {
+    /// Ends the history search. What it found stays in the box.
+    pub(super) fn end_history_search(&mut self) {
         self.history_search_active = false;
         self.history_search_query.clear();
-        let before = self.before_search.take();
-        if !restore || self.shows_unsent_text() {
-            return;
-        }
-        if let Some((input, cursor, mut aside)) = before {
-            // Text that was set aside during the search is kept.
-            let mut unsent = std::mem::take(&mut self.set_aside.unsent);
-            unsent.retain(|text| **text != *input && !aside.unsent.contains(text));
-            aside.unsent.splice(0..0, unsent);
-            self.recall(input);
-            self.cursor_position = cursor;
-            self.set_aside = aside;
-        }
     }
 
     /// Takes the message to send. Unsent text that was set aside goes back in the box, where a
     /// second Enter must not send it.
     pub(super) fn take_message(&mut self, app: &mut App) -> String {
         app.history_index = app.input_history.len();
-        self.end_history_search(false);
+        self.end_history_search();
         let before = self.box_text();
         let message = self.input.clone();
         self.show_text_set_aside();
