@@ -298,6 +298,8 @@ impl Tui {
         let mut stdout = std::io::stdout();
         stdout.execute(EnableBracketedPaste)?;
         stdout.execute(EnterAlternateScreen)?;
+        // Do not ask for the Kitty keyboard protocol here. It reports Ctrl+C on a Cyrillic layout
+        // as Ctrl+с, and crossterm drops the Latin letter.
         let backend = CrosstermBackend::new(stdout);
         let terminal = ratatui::Terminal::new(backend)?;
         let (event_sender, event_receiver) = mpsc::unbounded_channel();

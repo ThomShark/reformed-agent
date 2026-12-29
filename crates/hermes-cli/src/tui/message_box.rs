@@ -25,7 +25,7 @@ pub(super) struct SetAside {
 fn undo_or_redo(key: &KeyEvent) -> Option<bool> {
     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
     match (key.code, key.modifiers & !KeyModifiers::SHIFT) {
-        (KeyCode::Char('z' | 'Z'), KeyModifiers::CONTROL) => Some(shift),
+        (KeyCode::Char('z' | 'Z'), KeyModifiers::CONTROL | KeyModifiers::SUPER) => Some(shift),
         (KeyCode::Char('y' | 'Y'), KeyModifiers::CONTROL) => Some(true),
         _ => None,
     }

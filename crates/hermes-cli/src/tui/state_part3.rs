@@ -191,7 +191,16 @@ impl TuiState {
         let held = key.modifiers & !KeyModifiers::SHIFT;
         let ctrl = held == KeyModifiers::CONTROL;
         let alt = held == KeyModifiers::ALT;
+        let cmd = held == KeyModifiers::SUPER;
         match key.code {
+            KeyCode::Backspace if cmd => {
+                self.delete_to(Self::move_cursor_to_line_start, Self::delete_before_cursor);
+            }
+            KeyCode::Delete if cmd => {
+                self.delete_to(Self::move_cursor_to_line_end, Self::delete_after_cursor);
+            }
+            KeyCode::Left if cmd => self.move_cursor_to_line_start(),
+            KeyCode::Right if cmd => self.move_cursor_to_line_end(),
             KeyCode::Char('w') if ctrl => {
                 self.delete_to(Self::move_cursor_word_left, Self::delete_before_cursor);
             }

@@ -86,6 +86,7 @@ When resuming a previous session (`hermes resume` or `hermes resume <id>`), the 
 | `Alt+B` / `Alt+F` | Go back or forward 1 word. `←` and `→` do the same with `Alt` or `Ctrl` |
 | `Ctrl+W` / `Alt+D` | Delete the word before or after the cursor. `Backspace` and `Delete` do the same with `Alt` or `Ctrl` where the terminal reports it |
 | `Ctrl+U` / `Ctrl+K` | Delete to the start or end of the line |
+| `Cmd+←` / `Cmd+→`, `Cmd+Backspace`, `Cmd+Z` / `Cmd+Shift+Z` | On a Mac: go to the start or end of the line, delete to its start, and undo or redo. They work only where the terminal passes `Cmd` on to the chat, which most do not by default |
 | `Ctrl+G` | Jump to the latest message and redraw the chat |
 | `Ctrl+X` | With an empty input box, take back the newest [waiting message](#messages-typed-during-a-reply) for editing |
 | `Ctrl+C` | Stop the running reply or tool and keep the chat open. After a 1-second pause with nothing running, exit |

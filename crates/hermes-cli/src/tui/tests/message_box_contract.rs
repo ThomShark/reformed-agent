@@ -6,6 +6,7 @@ use super::message_box::{CLEARED_NOTICE, CLEAR_HINT, UNDO_LIMIT};
 const NO_KEY: KeyModifiers = KeyModifiers::NONE;
 const CTRL: KeyModifiers = KeyModifiers::CONTROL;
 const ALT: KeyModifiers = KeyModifiers::ALT;
+const CMD: KeyModifiers = KeyModifiers::SUPER;
 
 fn box_with(input: &str, cursor: usize) -> TuiState {
     TuiState {
@@ -58,6 +59,13 @@ fn editing_keys_move_and_delete_by_word_and_line() {
         (KeyCode::Char('f'), ALT, "one two", 0, "one two", 3),
         (KeyCode::Right, ALT, "a bc", 0, "a bc", 1),
         (KeyCode::Char('e'), CTRL, "one two", 3, "one two", 7),
+        (KeyCode::Backspace, CMD, "one\ntwo x", 9, "one\n", 4),
+        (KeyCode::Backspace, CMD, "one\ntwo", 4, "onetwo", 3),
+        (KeyCode::Delete, CMD, "one two\nx", 1, "o\nx", 1),
+        (KeyCode::Delete, CMD, "one\ntwo", 3, "onetwo", 3),
+        (KeyCode::Left, CMD, "one two", 7, "one two", 0),
+        (KeyCode::Right, CMD, "one two", 0, "one two", 7),
+        (KeyCode::Char('v'), CMD, "one", 3, "one", 3),
     ] {
         let mut state = box_with(input, cursor);
         state.apply_editor_input(KeyEvent::new(code, modifiers));
@@ -91,6 +99,8 @@ fn undo_and_redo_step_through_the_edits_of_a_message() {
         (undo, "z"),
         (undo, ""),
         (shift_redo, "z"),
+        ((KeyCode::Char('z'), CMD), ""),
+        ((KeyCode::Char('z'), CMD | KeyModifiers::SHIFT), "z"),
         // A new edit drops what was undone.
         ((KeyCode::Char('x'), NO_KEY), "zx"),
         (redo, "zx"),

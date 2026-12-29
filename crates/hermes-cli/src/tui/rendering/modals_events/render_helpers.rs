@@ -361,7 +361,7 @@ pub(in crate::tui) fn render_input(
         && !state.history_search_active
     {
         Text::from(Line::from(Span::styled(
-            "Type a message (Enter sends, Shift+Enter/Ctrl+J inserts newline)",
+            "Type a message (Enter sends, Ctrl+J adds a line)",
             Style::default()
                 .fg(colors.status_bar_dim)
                 .bg(colors.background)
