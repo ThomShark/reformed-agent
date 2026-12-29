@@ -80,6 +80,45 @@ fn editing_keys_move_and_delete_by_word_and_line() {
 }
 
 #[test]
+fn arrows_and_deletes_take_whole_symbols() {
+    if !crate::isolated_test_profile::enter("tui::tests::arrows_and_deletes_take_whole_symbols") {
+        return;
+    }
+    let mut app = app_after(&[]);
+    for symbol in ["❤\u{fe0f}", "👩\u{200d}💻", "🇦🇺", "e\u{301}", "a", "界"] {
+        let text = format!("x{symbol}{symbol}");
+        let (first, second, end) = (1, 1 + symbol.len(), text.len());
+        let mut state = box_with(&text, end);
+        for (code, cursor) in [
+            (KeyCode::Left, second),
+            (KeyCode::Left, first),
+            (KeyCode::Left, 0),
+            (KeyCode::Left, 0),
+            (KeyCode::Right, first),
+            (KeyCode::Right, second),
+            (KeyCode::Right, end),
+            (KeyCode::Right, end),
+        ] {
+            let moved = box_press(&mut state, &mut app, code, NO_KEY);
+            assert_eq!(moved, (text.clone(), cursor), "{symbol} {code:?}");
+        }
+        let one = format!("x{symbol}");
+        let left = box_press(&mut state, &mut app, KeyCode::Backspace, NO_KEY);
+        assert_eq!(left, at_end(&one));
+        box_press(&mut state, &mut app, KeyCode::Left, NO_KEY);
+        let left = box_press(&mut state, &mut app, KeyCode::Delete, NO_KEY);
+        assert_eq!(left, at_end("x"));
+
+        // Up and Down do not stop inside a symbol either.
+        let mut state = box_with(&format!("{text}\nabc"), text.len() + 3);
+        box_press(&mut state, &mut app, KeyCode::Up, NO_KEY);
+        assert_eq!(state.cursor_position, second, "{symbol}");
+        box_press(&mut state, &mut app, KeyCode::Down, NO_KEY);
+        assert_eq!(state.cursor_position, text.len() + 3, "{symbol}");
+    }
+}
+
+#[test]
 fn undo_and_redo_step_through_the_edits_of_a_message() {
     if !crate::isolated_test_profile::enter(
         "tui::tests::undo_and_redo_step_through_the_edits_of_a_message",

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // See LICENSE and NOTICE for copyright notices and Reformed Agent attribution.
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use super::*;
 
 impl TuiState {
@@ -35,7 +37,7 @@ impl TuiState {
         let before = &input[..clamped];
         let row = before.bytes().filter(|b| *b == b'\n').count();
         let line_start = before.rfind('\n').map(|i| i + 1).unwrap_or(0);
-        let col = input[line_start..clamped].chars().count();
+        let col = input[line_start..clamped].graphemes(true).count();
         (row, col)
     }
 
@@ -59,11 +61,12 @@ impl TuiState {
             .map(|i| line_start + i)
             .unwrap_or(input.len());
         let mut byte = line_start;
-        for (taken, (idx, ch)) in input[line_start..line_end].char_indices().enumerate() {
+        let line = &input[line_start..line_end];
+        for (taken, (idx, symbol)) in line.grapheme_indices(true).enumerate() {
             if taken == col {
                 return line_start + idx;
             }
-            byte = line_start + idx + ch.len_utf8();
+            byte = line_start + idx + symbol.len();
         }
         byte.min(line_end)
     }
@@ -97,22 +100,27 @@ impl TuiState {
         (self.status_message.clone(), persist)
     }
 
-    fn move_cursor_left(&mut self) {
+    /// Where the symbol before the cursor starts and the one after it ends. A symbol can be several
+    /// characters, such as an emoji and its variation mark.
+    fn symbols_at_cursor(&self) -> (usize, usize) {
         let at = Self::clamp_char_boundary(&self.input, self.cursor_position);
-        self.cursor_position = self.input[..at]
-            .char_indices()
-            .next_back()
-            .map(|(idx, _)| idx)
-            .unwrap_or(0);
+        let symbols = || self.input.grapheme_indices(true);
+        let before = symbols()
+            .map(|(start, _)| start)
+            .take_while(|start| *start < at);
+        let mut after = symbols().map(|(start, symbol)| start + symbol.len());
+        (
+            before.last().unwrap_or(0),
+            after.find(|end| *end > at).unwrap_or(at),
+        )
+    }
+
+    fn move_cursor_left(&mut self) {
+        self.cursor_position = self.symbols_at_cursor().0;
     }
 
     fn move_cursor_right(&mut self) {
-        let at = Self::clamp_char_boundary(&self.input, self.cursor_position);
-        self.cursor_position = self.input[at..]
-            .chars()
-            .next()
-            .map(|ch| at + ch.len_utf8())
-            .unwrap_or(at);
+        self.cursor_position = self.symbols_at_cursor().1;
     }
 
     fn move_cursor_vertical(&mut self, delta: isize) {
@@ -127,18 +135,14 @@ impl TuiState {
 
     fn delete_before_cursor(&mut self) {
         let at = Self::clamp_char_boundary(&self.input, self.cursor_position);
-        if let Some((prev, _)) = self.input[..at].char_indices().next_back() {
-            self.input.replace_range(prev..at, "");
-            self.cursor_position = prev;
-        }
+        self.cursor_position = self.symbols_at_cursor().0;
+        self.input.replace_range(self.cursor_position..at, "");
     }
 
     fn delete_after_cursor(&mut self) {
         let at = Self::clamp_char_boundary(&self.input, self.cursor_position);
-        if let Some(ch) = self.input[at..].chars().next() {
-            self.input.replace_range(at..at + ch.len_utf8(), "");
-            self.cursor_position = at;
-        }
+        self.input.replace_range(at..self.symbols_at_cursor().1, "");
+        self.cursor_position = at;
     }
 
     fn insert_char_at_cursor(&mut self, ch: char) {
