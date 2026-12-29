@@ -117,6 +117,7 @@ fn the_list_follows_the_calls_of_the_tool() {
             "   [-] Rest"
         ]
     );
+    assert_eq!(todos.lines(false, 9), [" ▸ To-do (3/3)"]);
 }
 
 #[test]
