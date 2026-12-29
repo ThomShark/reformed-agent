@@ -392,3 +392,38 @@ fn the_message_box_grows_with_wrapped_lines_up_to_10_rows() {
         assert_eq!(hearts.count(), input.matches('❤').count());
     }
 }
+
+#[test]
+fn only_typed_characters_extend_a_search() {
+    if !crate::isolated_test_profile::enter("tui::tests::only_typed_characters_extend_a_search") {
+        return;
+    }
+    let mut app = app_after(&["a@b", "old"]);
+    let mut state = TuiState::default();
+    state.insert_paste_at_cursor("half");
+    let lane_open = state.activity_lane_open;
+    for (code, modifiers, query, shown) in [
+        (KeyCode::Char('r'), CTRL, "", "half"),
+        (KeyCode::Char('o'), NO_KEY, "o", "old"),
+        (KeyCode::Char('w'), CTRL, "o", "old"),
+        (KeyCode::Char('l'), CTRL, "o", "old"),
+        (KeyCode::Char('j'), CTRL, "o", "old"),
+        (KeyCode::Char('z'), CTRL, "o", "old"),
+        (KeyCode::Char('z'), CMD, "o", "old"),
+        (KeyCode::Char('b'), ALT, "o", "old"),
+        (KeyCode::Char('l'), NO_KEY, "ol", "old"),
+        (KeyCode::Backspace, NO_KEY, "o", "old"),
+        (KeyCode::Char('u'), CTRL, "", "old"),
+        (KeyCode::Char('@'), CTRL | ALT, "@", "a@b"),
+        (KeyCode::Char('B'), KeyModifiers::SHIFT, "@B", "a@b"),
+    ] {
+        let after = box_press(&mut state, &mut app, code, modifiers);
+        assert_eq!(after, at_end(shown), "{modifiers:?} {code:?}");
+        assert_eq!(state.history_search_query, query, "{modifiers:?} {code:?}");
+    }
+    assert_eq!(state.activity_lane_open, lane_open);
+    box_press(&mut state, &mut app, KeyCode::Char('r'), CTRL);
+    assert!(!state.history_search_active);
+    let undone = box_press(&mut state, &mut app, KeyCode::Char('z'), CTRL);
+    assert_eq!(undone, at_end("old"));
+}

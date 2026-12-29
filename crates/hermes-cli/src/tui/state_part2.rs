@@ -109,10 +109,14 @@ impl TuiState {
         if key.code != crossterm::event::KeyCode::Esc || self.mode != InputMode::Insert {
             self.unprime_esc();
         }
+        let before = self.box_text();
+        if self.handle_search_key(&key, app) {
+            self.remember_edit(before);
+            return false;
+        }
         if self.handle_undo_key(&key, app) || queued_messages::handle_key(key, app, self) {
             return false;
         }
-        let before = self.box_text();
         let quit = match self.mode {
             InputMode::Normal => self.handle_normal_key(key, app),
             InputMode::Insert => self.handle_insert_key(key, app),
@@ -273,23 +277,9 @@ impl TuiState {
                 self.completion_index = None;
                 false
             }
-            // Ctrl+R toggles reverse-search across message input history.
+            // Ctrl+R starts a reverse search across message input history.
             KeyCode::Char('r') if mods.contains(KeyModifiers::CONTROL) => {
-                if self.history_search_active {
-                    self.end_history_search();
-                } else {
-                    self.history_search_active = true;
-                }
-                false
-            }
-            KeyCode::Char(c) if self.history_search_active => {
-                self.history_search_query.push(c);
-                self.show_history_match(app);
-                false
-            }
-            KeyCode::Backspace if self.history_search_active => {
-                self.history_search_query.pop();
-                self.show_history_match(app);
+                self.history_search_active = true;
                 false
             }
             // Up on the first line and Down on the last browse previous prompts.

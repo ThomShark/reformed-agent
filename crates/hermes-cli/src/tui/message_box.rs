@@ -387,6 +387,26 @@ impl TuiState {
         self.recall(text.as_deref().unwrap_or_default().to_string());
     }
 
+    /// Whether `key` belongs to a running history search. A shortcut that means nothing there is
+    /// ignored, as it must neither extend the query nor act on what was found.
+    pub(super) fn handle_search_key(&mut self, key: &KeyEvent, app: &App) -> bool {
+        if !self.history_search_active || is_submit_shortcut(key, &self.input) {
+            return false;
+        }
+        let ctrl = key.modifiers == KeyModifiers::CONTROL;
+        match key.code {
+            KeyCode::Backspace => {
+                self.history_search_query.pop();
+            }
+            KeyCode::Char('u') if ctrl => self.history_search_query.clear(),
+            KeyCode::Char('r') if ctrl => self.end_history_search(),
+            KeyCode::Char(_) => self.history_search_query.extend(typed_char(key)),
+            _ => return false,
+        }
+        self.show_history_match(app);
+        true
+    }
+
     /// Ends the history search. What it found stays in the box.
     pub(super) fn end_history_search(&mut self) {
         self.history_search_active = false;
