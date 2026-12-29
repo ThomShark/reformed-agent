@@ -80,6 +80,7 @@ When resuming a previous session (`hermes resume` or `hermes resume <id>`), the 
 |-----|--------|
 | `Enter` | Send message |
 | `Ctrl+J` | New line (multi-line input). `Shift+Enter` adds one too where the terminal [reports it apart from `Enter`](#shiftenter-compatibility). `Alt+Enter` sends the message |
+| `↑` / `↓` | On the first or last line of the input box, go back or forward through your earlier prompts. Unsent text is kept: it returns after the newest prompt, or when you send an earlier one |
 | `Ctrl+Z` / `Ctrl+Y` | Undo or redo an edit in the input box |
 | `Ctrl+A` / `Ctrl+E` | Go to the start or end of the line. With an empty input box, `Ctrl+E` expands or collapses the tool cards |
 | `Alt+B` / `Alt+F` | Go back or forward 1 word. `←` and `→` do the same with `Alt` or `Ctrl` |
@@ -96,7 +97,8 @@ When resuming a previous session (`hermes resume` or `hermes resume <id>`), the 
 | `Ctrl+D` | Switch between the compact and the detailed chat |
 | `Ctrl+T` | Show or hide timestamps |
 | `Tab` | Autocomplete slash commands |
-| `Esc` `Esc` | Rewind to an earlier prompt. On an idle, empty prompt the first `Esc` shows `esc again to edit previous message` (any other key cancels it; there is no time limit) and the second opens a picker of this session's prompts, newest first. `Enter` puts the chosen prompt back in the input for editing and removes nothing yet. Sending the edit cuts the conversation back to just before that prompt (the later messages are archived, as with `/undo`) and sends the new text. If the saved session cannot be rewound, or the conversation changed after the pick, nothing is removed and the edit stays in the input. `Esc` `Esc` again, an empty submit or a slash command cancels and removes nothing. Ignored while the agent is running. Only the conversation rewinds; files are not restored. |
+| `Esc` `Esc` | With text in the input box, clear it. One `Esc` keeps the text, and `Ctrl+Z` brings cleared text back |
+| `Esc` `Esc` with an empty input box | Rewind to an earlier prompt. On an idle, empty prompt the first `Esc` shows `esc again to edit previous message` (any other key cancels it; there is no time limit) and the second opens a picker of this session's prompts, newest first. `Enter` puts the chosen prompt back in the input for editing and removes nothing yet. Sending the edit cuts the conversation back to just before that prompt (the later messages are archived, as with `/undo`) and sends the new text. If the saved session cannot be rewound, or the conversation changed after the pick, nothing is removed and the edit stays in the input. `Esc` `Esc` again, an empty submit or a slash command cancels and removes nothing. Ignored while the agent is running. Only the conversation rewinds; files are not restored. |
 
 **Multiline paste.** When you paste a multi-line block, the whole text goes into the input box with its line breaks. Nothing is sent until you press `Enter`.
 

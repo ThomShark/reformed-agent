@@ -107,7 +107,7 @@ impl TuiState {
     /// Handle a key event and return whether the app should quit.
     pub fn handle_key(&mut self, key: KeyEvent, app: &mut App) -> bool {
         if key.code != crossterm::event::KeyCode::Esc || self.mode != InputMode::Insert {
-            self.backtrack_unprime();
+            self.unprime_esc();
         }
         if self.handle_undo_key(&key, app) {
             return false;
@@ -160,6 +160,7 @@ impl TuiState {
             return false;
         }
         let completion_nav_active = commands::is_slash_command(&self.input, None)
+            && !self.input.contains('\n')
             && !self.completions.is_empty()
             && !self.history_search_active;
 
@@ -194,6 +195,10 @@ impl TuiState {
                 _ => {}
             }
         }
+
+        let cursor = Self::clamp_char_boundary(&self.input, self.cursor_position);
+        let on_first_line = !self.input[..cursor].contains('\n');
+        let on_last_line = !self.input[cursor..].contains('\n');
 
         match key.code {
             // Scroll transcript without leaving insert mode.
@@ -286,25 +291,13 @@ impl TuiState {
                 self.show_history_match(app);
                 false
             }
-            // On single-line inputs without completion menus, Up/Down browse previous prompts.
-            KeyCode::Up
-                if !self.input.contains('\n') && !completion_nav_active && mods.is_empty() =>
-            {
-                if let Some(prev) = app.history_prev() {
-                    self.input = prev.to_string();
-                    self.cursor_position = self.input.len();
-                }
-                self.refresh_completions_for_app(Some(app));
+            // Up on the first line and Down on the last browse previous prompts.
+            KeyCode::Up if on_first_line && !completion_nav_active && mods.is_empty() => {
+                self.show_older_prompt(app);
                 false
             }
-            KeyCode::Down
-                if !self.input.contains('\n') && !completion_nav_active && mods.is_empty() =>
-            {
-                if let Some(next) = app.history_next() {
-                    self.input = next.to_string();
-                    self.cursor_position = self.input.len();
-                }
-                self.refresh_completions_for_app(Some(app));
+            KeyCode::Down if on_last_line && !completion_nav_active && mods.is_empty() => {
+                self.show_newer_prompt(app);
                 false
             }
             KeyCode::Esc => {
@@ -313,12 +306,6 @@ impl TuiState {
                     self.history_search_query.clear();
                     return false;
                 }
-                let backtrack = self.input.is_empty() || self.backtrack_edit.is_some();
-                if !self.input.is_empty() {
-                    self.input.clear();
-                    self.cursor_position = 0;
-                    self.selection_anchor = None;
-                }
                 self.completions.clear();
                 self.completion_index = None;
                 if self.scroll_offset > 0 {
@@ -326,10 +313,15 @@ impl TuiState {
                 }
                 // Keep insert mode so Esc never appears to "freeze" typing.
                 self.mode = InputMode::Insert;
-                if backtrack {
+                // One Esc never removes text.
+                let editing_sent = self.backtrack_edit.is_some() && !self.processing;
+                if self.input.is_empty() || editing_sent {
+                    if self.backtrack_primed && editing_sent {
+                        self.recall(String::new());
+                    }
                     self.backtrack_escape(app);
                 } else {
-                    self.backtrack_unprime();
+                    self.clear_with_esc();
                 }
                 false
             }

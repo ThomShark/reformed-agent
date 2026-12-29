@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // See LICENSE and NOTICE for copyright notices and Reformed Agent attribution.
 
-use super::message_box::UNDO_LIMIT;
+use super::message_box::{CLEARED_NOTICE, CLEAR_HINT, UNDO_LIMIT};
 
 const NO_KEY: KeyModifiers = KeyModifiers::NONE;
 const CTRL: KeyModifiers = KeyModifiers::CONTROL;
@@ -113,4 +113,138 @@ fn undo_and_redo_step_through_the_edits_of_a_message() {
     }
     assert_eq!(state.undo.len(), UNDO_LIMIT);
     assert_eq!(state.undo[0].0, "zx");
+}
+
+/// An app whose user sent `prompts` before.
+fn app_after(prompts: &[&str]) -> App {
+    let mut app = build_test_app(&hermes_config::hermes_home());
+    app.input_history = prompts.iter().map(|prompt| prompt.to_string()).collect();
+    app
+}
+
+#[test]
+fn one_esc_or_up_never_loses_the_unsent_text() {
+    if !crate::isolated_test_profile::enter("tui::tests::one_esc_or_up_never_loses_the_unsent_text")
+    {
+        return;
+    }
+    let mut app = app_after(&["old", "/\nb"]);
+    let mut state = TuiState::default();
+    let mut press =
+        |state: &mut TuiState, code, modifiers| box_press(state, &mut app, code, modifiers);
+
+    state.insert_paste_at_cursor("one\ntwo");
+    let draft = at_end("one\ntwo");
+    // Inside the text Up and Down move by line. At its edges they browse.
+    assert_eq!(press(&mut state, KeyCode::Down, NO_KEY), draft);
+    assert_eq!(press(&mut state, KeyCode::Up, NO_KEY).1, 3);
+    assert_eq!(press(&mut state, KeyCode::Down, NO_KEY).1, 7);
+    press(&mut state, KeyCode::Up, NO_KEY);
+    assert_eq!(press(&mut state, KeyCode::Up, NO_KEY), at_end("/\nb"));
+    assert!(state.completions.is_empty());
+    press(&mut state, KeyCode::Up, NO_KEY);
+    assert_eq!(press(&mut state, KeyCode::Up, NO_KEY), at_end("old"));
+    assert_eq!(press(&mut state, KeyCode::Up, NO_KEY), at_end("old"));
+    assert_eq!(press(&mut state, KeyCode::Down, NO_KEY), at_end("/\nb"));
+    assert_eq!(press(&mut state, KeyCode::Down, NO_KEY), draft);
+    assert_eq!(press(&mut state, KeyCode::Down, NO_KEY), draft);
+
+    // Esc keeps the text until a second Esc in a row, and Ctrl+Z restores it.
+    assert_eq!(press(&mut state, KeyCode::Esc, NO_KEY), draft);
+    assert_eq!(state.status_message, CLEAR_HINT);
+    press(&mut state, KeyCode::Left, NO_KEY);
+    assert!(state.status_message.is_empty());
+    press(&mut state, KeyCode::Right, NO_KEY);
+    press(&mut state, KeyCode::Esc, NO_KEY);
+    state.insert_paste_at_cursor("!");
+    let longer = at_end("one\ntwo!");
+    assert_eq!(press(&mut state, KeyCode::Esc, NO_KEY), longer);
+    assert_eq!(press(&mut state, KeyCode::Esc, NO_KEY), at_end(""));
+    assert_eq!(state.status_message, CLEARED_NOTICE);
+    assert_eq!(press(&mut state, KeyCode::Char('z'), CTRL), longer);
+}
+
+#[test]
+fn sending_an_earlier_prompt_gives_the_unsent_text_back() {
+    if !crate::isolated_test_profile::enter(
+        "tui::tests::sending_an_earlier_prompt_gives_the_unsent_text_back",
+    ) {
+        return;
+    }
+    let mut app = app_after(&["older", "old"]);
+    let mut state = TuiState::default();
+    state.insert_paste_at_cursor("half");
+    let up = box_press(&mut state, &mut app, KeyCode::Up, NO_KEY);
+    assert_eq!(up, at_end("old"));
+    assert_eq!(state.take_message(&mut app), "old");
+    assert_eq!(app.history_index, 2);
+    assert_eq!((state.input.as_str(), state.cursor_position), ("half", 4));
+    // A second press of the same Enter does not send it.
+    assert!(!key_passes(&mut state, KeyCode::Enter, Instant::now()));
+
+    // Without unsent text the box is empty. An undo finds what was in it.
+    assert_eq!(state.take_message(&mut app), "half");
+    assert!(state.input.is_empty());
+    let undone = box_press(&mut state, &mut app, KeyCode::Char('z'), CTRL);
+    assert_eq!(undone, at_end("half"));
+
+    // Once undo brings the unsent text back, nothing else is set aside.
+    for (code, modifiers, expected) in [
+        (KeyCode::Up, NO_KEY, "old"),
+        (KeyCode::Up, NO_KEY, "older"),
+        (KeyCode::Char('z'), CTRL, "old"),
+        (KeyCode::Char('z'), CTRL, "half"),
+        (KeyCode::Up, NO_KEY, "old"),
+        (KeyCode::Down, NO_KEY, "half"),
+    ] {
+        let after = box_press(&mut state, &mut app, code, modifiers);
+        assert_eq!(after, at_end(expected));
+    }
+    assert_eq!(state.take_message(&mut app), "half");
+    assert!(state.input.is_empty());
+
+    // Without earlier prompts, Up sets nothing aside.
+    app.input_history.clear();
+    state.insert_paste_at_cursor("hello");
+    box_press(&mut state, &mut app, KeyCode::Up, NO_KEY);
+    assert_eq!(state.take_message(&mut app), "hello");
+    assert!(state.input.is_empty());
+}
+
+#[tokio::test]
+async fn unsent_text_survives_a_queued_prompt_a_command_and_a_restart() {
+    if !crate::isolated_test_profile::enter(
+        "tui::tests::unsent_text_survives_a_queued_prompt_a_command_and_a_restart",
+    ) {
+        return;
+    }
+    let (mut app, _server, mut state) = queue_app().await;
+    app.input_history = vec!["old".to_string()];
+    state.insert_paste_at_cursor("half");
+    box_press(&mut state, &mut app, KeyCode::Up, NO_KEY);
+
+    // The draft holds the unsent text, and an earlier prompt only once it is edited.
+    persist_tui_composer_draft(&app, &mut state);
+    assert_eq!(queue_draft(&app).as_deref(), Some("half"));
+    state.insert_paste_at_cursor("er");
+    persist_tui_composer_draft(&app, &mut state);
+    assert_eq!(queue_draft(&app).as_deref(), Some("half\n\nolder"));
+
+    // A message that waits for a reply leaves the unsent text in the box.
+    state.begin_processing_cycle("fixture");
+    assert!(!can_submit_input(&mut app, &mut state));
+    assert!(queue_shows(&state, "1 waiting: older"));
+    assert_eq!(state.input, "half");
+
+    // So does the prompt that `/undo` puts in the box, until it is sent.
+    state.finish_processing_cycle("done");
+    let earlier = queued_messages::Conversation::of(&app);
+    app.messages = vec![Message::user("one")];
+    app.undo_last();
+    finish_slash_command(&mut app, &mut state, Ok(()), &earlier, true, Instant::now());
+    assert_eq!(state.input, "one");
+    let draft = queue_draft(&app).unwrap();
+    assert!(draft.ends_with("half\n\none"), "{draft}");
+    assert_eq!(state.take_message(&mut app), "one");
+    assert_eq!(state.input, "half");
 }

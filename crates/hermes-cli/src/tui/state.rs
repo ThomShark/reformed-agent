@@ -18,6 +18,10 @@ pub struct TuiState {
     /// The text and cursor before each edit, oldest first, and those that an undo replaced.
     pub(super) undo: Vec<(String, usize)>,
     pub(super) redo: Vec<(String, usize)>,
+    /// Unsent text that other text in the box hides for now.
+    pub(super) set_aside: Option<message_box::SetAside>,
+    /// The next Esc clears the box.
+    pub(super) clear_primed: bool,
     /// Auto-completion suggestions (populated in Command mode).
     pub completions: Vec<String>,
     /// Currently selected completion index (if any).
@@ -177,6 +181,8 @@ impl Default for TuiState {
             cursor_position: 0,
             undo: Vec::new(),
             redo: Vec::new(),
+            set_aside: None,
+            clear_primed: false,
             completions: Vec::new(),
             completion_index: None,
             scroll_offset: 0,

@@ -65,7 +65,7 @@ impl QueuedMessages {
 }
 
 /// Enter whilst a reply runs: queues the message or redirects the reply. Commands are refused.
-pub(super) fn submit_during_reply(app: &App, state: &mut TuiState) {
+pub(super) fn submit_during_reply(app: &mut App, state: &mut TuiState) {
     let typed = state.input.trim();
     let (text, redirect) = match typed.split_once(char::is_whitespace) {
         Some((command, text))
@@ -100,10 +100,7 @@ pub(super) fn submit_during_reply(app: &App, state: &mut TuiState) {
         state.queued.waiting.push_back(text);
     }
     state.status_message = status.to_string();
-    state.input.clear();
-    state.cursor_position = 0;
-    state.completions.clear();
-    state.completion_index = None;
+    state.take_message(app);
     persist_tui_composer_draft(app, state);
 }
 
@@ -218,16 +215,15 @@ pub(super) fn handle_key(key: KeyEvent, app: &App, state: &mut TuiState) -> bool
     true
 }
 
-/// The redirects of a running reply, the waiting messages and the composer's text, as the
+/// The redirects of a running reply, the waiting messages and the composer's unsent text, as the
 /// session's unsent draft holds them.
 pub(super) fn unsent_text(state: &TuiState) -> String {
-    let typed = Some(&state.input).filter(|text| !text.trim().is_empty());
     let texts: Vec<_> = state
         .queued
         .redirects
         .iter()
         .chain(&state.queued.waiting)
-        .chain(typed)
+        .chain(state.unsent_box_texts())
         .map(String::as_str)
         .collect();
     texts.join("\n\n")
@@ -298,8 +294,8 @@ pub(super) fn settle_conversation(
         (false, false) => NOT_SAVED,
     };
     if same_session || !draft_saved {
-        state.input = unsent_text(state);
-        state.cursor_position = state.input.len();
+        state.replace_message(unsent_text(state));
+        state.set_aside = None;
         state.approvals.composer_filled(now);
     }
     state.queued = QueuedMessages::default();

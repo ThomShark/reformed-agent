@@ -325,11 +325,7 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
                                 needs_redraw = true;
                                 continue;
                             }
-                            let input = state.input.clone();
-                            state.input.clear();
-                            state.cursor_position = 0;
-                            state.completions.clear();
-                            state.completion_index = None;
+                            let input = state.take_message(&mut app);
                             state.jump_to_latest();
                             let draft_saved = persist_tui_composer_draft(&app, &mut state);
 

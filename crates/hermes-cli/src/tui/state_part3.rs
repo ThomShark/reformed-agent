@@ -22,7 +22,7 @@ impl TuiState {
         self.completion_index = None;
     }
 
-    fn clamp_char_boundary(input: &str, cursor_byte: usize) -> usize {
+    pub(super) fn clamp_char_boundary(input: &str, cursor_byte: usize) -> usize {
         let mut clamped = cursor_byte.min(input.len());
         while clamped > 0 && !input.is_char_boundary(clamped) {
             clamped = clamped.saturating_sub(1);
@@ -244,6 +244,7 @@ impl TuiState {
         self.input.insert_str(at, &normalized);
         self.cursor_position = at.saturating_add(normalized.len());
         self.remember_edit(before);
+        self.unprime_esc();
         self.selection_anchor = None;
         self.refresh_completions();
     }

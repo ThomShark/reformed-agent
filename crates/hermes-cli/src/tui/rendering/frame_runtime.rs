@@ -268,8 +268,7 @@ pub(in crate::tui) fn should_render_completions_popup(state: &TuiState) -> bool 
 pub(in crate::tui) fn restore_tui_composer_draft(app: &App, state: &mut TuiState) -> bool {
     match app.load_current_composer_draft() {
         Ok(Some(draft)) if !draft.trim().is_empty() => {
-            state.input = draft;
-            state.cursor_position = state.input.len();
+            state.replace_message(draft);
             state.refresh_completions_for_app(Some(app));
             state.status_message = "Restored unsent composer draft for this session.".to_string();
             true
@@ -310,8 +309,7 @@ pub(in crate::tui) fn finish_slash_command(
         Ok(()) => {
             state.finish_processing_cycle("✔ completed in");
             if let Some(prefill) = app.take_pending_input_prefill() {
-                state.input = prefill;
-                state.cursor_position = state.input.len();
+                state.put_before_message(prefill);
                 persist_tui_composer_draft(app, state);
                 state.status_message =
                     "Prompt restored for editing. Press Enter to send.".to_string();
@@ -334,6 +332,10 @@ pub(in crate::tui) fn finish_slash_command(
         }
     }
     queued_messages::settle_conversation(app, state, earlier, draft_saved, now);
+    if !same_session && !state.input.is_empty() {
+        // Unsent text that came back in the box is now a draft of this session.
+        persist_tui_composer_draft(app, state);
+    }
 }
 
 pub(in crate::tui) fn should_route_prompt_via_managed_agent(
