@@ -84,8 +84,10 @@ pub struct TuiState {
     pub(super) transcript_cache: TranscriptCache,
     /// Expand state for tool cards by transcript key.
     pub(super) expanded_tool_cards: HashSet<String>,
-    /// Stable timestamp labels keyed by message fingerprint.
-    pub(super) message_time_labels: HashMap<u64, String>,
+    /// The key and time of each shown message, in order. The time is blank when not known.
+    pub(super) message_times: Vec<(u64, String)>,
+    /// The session that `message_times` belongs to.
+    pub(super) entered_session: String,
     /// Animation frame index for companion pet rendering.
     pub(super) pet_frame: usize,
     /// When the current processing cycle started.
@@ -214,7 +216,8 @@ impl Default for TuiState {
             modal: None,
             transcript_cache: TranscriptCache::default(),
             expanded_tool_cards: HashSet::new(),
-            message_time_labels: HashMap::new(),
+            message_times: Vec::new(),
+            entered_session: String::new(),
             pet_frame: 0,
             processing_started_at: None,
             last_progress_pulse_at: None,

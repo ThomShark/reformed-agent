@@ -828,6 +828,7 @@ fn handle_branch_command(app: &mut App, args: &[&str]) -> Result<CommandResult, 
             let merged_total = merged_messages.len();
             let appended = merged_total.saturating_sub(before);
             app.messages = merged_messages;
+            app.history_redone_from = Some(0);
             app.ui_messages
                 .retain(|msg| msg.insert_at <= app.messages.len());
             let stem = unused_checkpoint_name(

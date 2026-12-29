@@ -308,7 +308,7 @@ impl App {
             let last_user_msg = self.messages[idx].clone();
             // Truncate messages to just before the last user message
             self.messages.truncate(idx);
-            // Re-add the user message
+            self.history_redone_from = Some(idx);
             self.messages.push(last_user_msg);
             // Re-run the agent
             self.run_agent().await?;

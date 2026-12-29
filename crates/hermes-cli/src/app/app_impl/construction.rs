@@ -153,6 +153,7 @@ impl App {
             pending_theme: None,
             pending_image_hint: None,
             session_objective: None,
+            history_redone_from: None,
             pending_input_prefill: None,
             pending_agent_seed: None,
             pending_system_notes: Vec::new(),

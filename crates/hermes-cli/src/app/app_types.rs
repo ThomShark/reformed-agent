@@ -302,6 +302,9 @@ pub struct App {
     pub pending_image_hint: Option<String>,
     /// Optional durable objective for the current interactive session.
     pub session_objective: Option<String>,
+    /// Where in `messages` a command such as `/retry` or `/load` began to send or load them again,
+    /// until the TUI has read it.
+    pub(crate) history_redone_from: Option<usize>,
     /// User text staged back into the composer by commands such as `/undo`.
     pending_input_prefill: Option<String>,
     /// One-shot user prompt queued by slash commands such as `/prompt`.
@@ -392,6 +395,7 @@ impl Clone for App {
             pending_theme: self.pending_theme.clone(),
             pending_image_hint: self.pending_image_hint.clone(),
             session_objective: self.session_objective.clone(),
+            history_redone_from: self.history_redone_from,
             pending_input_prefill: self.pending_input_prefill.clone(),
             pending_agent_seed: self.pending_agent_seed.clone(),
             pending_system_notes: self.pending_system_notes.clone(),

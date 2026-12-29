@@ -286,10 +286,13 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
             needs_redraw = true;
         }
 
+        // Before the next message is sent, as that one arrives now.
+        forget_redone_times(&mut state, &mut app);
         if let Some(task) = queued_messages::send_next(&mut app, &mut state, tui.stream_sender()) {
             active_agent_task = Some(task);
         }
 
+        forget_redone_times(&mut state, &mut app);
         if needs_redraw {
             draw_frame_now(&mut tui, &mut tab, &app, &mut state)?;
             needs_redraw = false;

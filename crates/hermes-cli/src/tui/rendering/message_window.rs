@@ -31,10 +31,14 @@ pub(in crate::tui) fn render_messages(
         height: inner.height,
     };
     let transcript = app.transcript_messages();
+    enter_session(app, state, &transcript);
     if transcript.is_empty() && !state.processing && state.stream_buffer.is_empty() {
         if let Some((art, cross_width, cross_height)) =
             crate::banner::reformed_cross_for(inner.width, inner.height)
         {
+            // The first message after `/undo` or `/clear` may equal one that is gone.
+            state.message_times.clear();
+            state.transcript_cache = TranscriptCache::default();
             frame.render_widget(base_block.title(" Conversation "), area);
             frame.render_widget(
                 Paragraph::new(art).style(Style::default().fg(colors.status_bar_strong)),
@@ -54,6 +58,7 @@ pub(in crate::tui) fn render_messages(
     if state.transcript_cache.fingerprint != fingerprint
         || state.transcript_cache.width != wrap_width
     {
+        stamp_new_messages(state, &transcript);
         let cache = &state.transcript_cache;
         let can_incremental_append = !cache.had_streaming
             && state.stream_buffer.is_empty()

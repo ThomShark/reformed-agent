@@ -788,19 +788,18 @@ pub fn continue_saved_chat(
         app.switch_model(model);
     }
     if !saved_chat_exists(app, &app.session_id) {
+        // Its rows get the time of this save.
+        app.history_redone_from = Some(0);
         match app.persist_session_snapshot(None) {
             // Without the time, the copy is only listed as newer than it is.
-            Ok(copy) => drop(copy_modified_time(
-                &copy.with_file_name(format!("{name}.json")),
-                &copy,
-            )),
+            Ok(copy) => drop(copy_modified_time(name, &copy)),
             Err(err) => tracing::warn!("loaded session not saved yet: {err}"),
         }
     }
 }
 
-fn copy_modified_time(from: &Path, to: &Path) -> std::io::Result<()> {
-    let time = std::fs::metadata(from)?.modified()?;
+fn copy_modified_time(name: &str, to: &Path) -> std::io::Result<()> {
+    let time = std::fs::metadata(to.with_file_name(format!("{name}.json")))?.modified()?;
     std::fs::File::options()
         .write(true)
         .open(to)?
