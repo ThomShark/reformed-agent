@@ -9,17 +9,20 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use hermes_agent::SessionPersistence;
+use hermes_config::file_safety::normalize_path_lexical;
 use ratatui::text::Line;
 use unicode_width::UnicodeWidthStr;
 
 use super::one_line::{keep_end, keep_start, plain};
 use super::{PickerKind, TuiState};
 use crate::app::App;
+use crate::commands::diff_command::diff_cwd;
 
 /// How often the reader looks for a change.
 const PAUSE: Duration = Duration::from_secs(2);
 
-/// What the reader found, as plain text. A part that it could not read is empty.
+/// What the reader found, as plain text. A part that it could not read is empty, but a title that
+/// was read before stays.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Place {
     /// With `~` for the home folder.
@@ -119,7 +122,7 @@ fn read_changes(pause: Duration, asked: &Receiver<Session>, found: &Sender<Place
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
-        let now = Place::read(&session);
+        let now = Place::read(&session, &last);
         if now != last {
             let _ = found.send(now.clone());
             last = now;
@@ -128,13 +131,22 @@ fn read_changes(pause: Duration, asked: &Receiver<Session>, found: &Sender<Place
 }
 
 impl Place {
-    fn read((session, store): &Session) -> Self {
-        let folder = std::env::current_dir().unwrap_or_default();
-        let title = SessionPersistence::new(store).get_session_title(session);
+    fn read((session, store): &Session, last: &Self) -> Self {
+        // `TERMINAL_CWD` can be relative, such as `.`.
+        let folder = diff_cwd(std::env::var_os("TERMINAL_CWD"))
+            .ok()
+            .and_then(|folder| std::path::absolute(folder).ok())
+            .map(|folder| normalize_path_lexical(&folder));
+        let title = match SessionPersistence::new(store).get_session_title(session) {
+            Ok(title) => plain(&title.unwrap_or_default()),
+            // Another program can hold the store for a moment.
+            Err(_) if last.session == *session => last.title.clone(),
+            Err(_) => String::new(),
+        };
         Self {
             session: session.clone(),
-            title: plain(&title.ok().flatten().unwrap_or_default()),
-            ..Self::at(&folder, &hermes_config::user_home_dir())
+            title,
+            ..Self::at(&folder.unwrap_or_default(), &hermes_config::user_home_dir())
         }
     }
 

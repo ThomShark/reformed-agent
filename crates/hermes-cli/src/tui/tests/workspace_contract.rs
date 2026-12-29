@@ -94,6 +94,44 @@ fn the_border_title_fits_its_room() {
     );
 }
 
+#[test]
+fn the_folder_is_the_one_that_diff_and_the_file_tools_work_in() {
+    if !crate::isolated_test_profile::enter(
+        "tui::workspace::tests::the_folder_is_the_one_that_diff_and_the_file_tools_work_in",
+    ) {
+        return;
+    }
+    let home = std::env::current_dir().unwrap();
+    for (folder, branch) in [("here", "main"), ("work", "topic")] {
+        fs::create_dir_all(home.join(folder).join(".git")).unwrap();
+        let head = format!("ref: refs/heads/{branch}\n");
+        fs::write(home.join(folder).join(".git/HEAD"), head).unwrap();
+    }
+    let here = home.join("here");
+    std::env::set_current_dir(&here).unwrap();
+    let read = || {
+        let session = ("one".to_string(), home.clone());
+        let place = Place::read(&session, &Place::default());
+        (place.folder, place.branch)
+    };
+    let shown = |folder: &Path, branch: &str| {
+        let place = Place::at(folder, &hermes_config::user_home_dir());
+        (place.folder, branch.to_string())
+    };
+    assert_eq!(read(), shown(&here, "main"));
+    let work = home.join("work");
+    for (value, folder, branch) in [
+        (work.as_path(), &work, "topic"),
+        (Path::new("../work"), &work, "topic"),
+        (Path::new("."), &here, "main"),
+        (Path::new(""), &here, "main"),
+        (Path::new("gone"), &here.join("gone"), "main"),
+    ] {
+        std::env::set_var("TERMINAL_CWD", value);
+        assert_eq!(read(), shown(folder, branch), "{value:?}");
+    }
+}
+
 fn next(found: &Receiver<Place>) -> Place {
     found.recv_timeout(WAIT).expect("a changed place")
 }
@@ -143,6 +181,16 @@ fn the_reader_sends_changes_only_and_ends_with_the_interface() {
         found.recv_timeout(Duration::from_millis(100)),
         Err(RecvTimeoutError::Timeout)
     );
+
+    // The title stays when it cannot be read again, but not for another session.
+    let broken = home.join("broken");
+    let unreadable = SessionPersistence::new(&broken);
+    fs::create_dir_all(unreadable.db_path()).unwrap();
+    assert!(unreadable.get_session_title("one").is_err());
+    sessions.send(("one".to_string(), broken.clone())).unwrap();
+    sessions.send(("two".to_string(), broken)).unwrap();
+    let place = next(&found);
+    assert_eq!((place.session.as_str(), place.title.as_str()), ("two", ""));
 
     sessions.send(("unsaved".to_string(), home)).unwrap();
     let place = next(&found);
