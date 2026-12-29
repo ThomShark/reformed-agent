@@ -669,6 +669,24 @@ fn ctrl_c_in_the_editor_is_not_for_the_chat() {
 }
 
 #[tokio::test]
+async fn ctrl_c_held_in_the_editor_does_not_close_the_chat() {
+    if !crate::isolated_test_profile::enter(
+        "tui::tests::ctrl_c_held_in_the_editor_does_not_close_the_chat",
+    ) {
+        return;
+    }
+    let (mut app, _server, _) = queue_app().await;
+    let mut state = TuiState::default();
+    let (_events, mut lane) = mpsc::unbounded_channel();
+    state.edited_prompt(&app, "/prompt", Ok(None));
+    let closed = Instant::now();
+    for (read_at, open) in [(closed, true), (closed + 2 * STOP_COOLDOWN, false)] {
+        handle_ctrl_c(&mut app, &mut state, &mut None, &mut lane, read_at).await;
+        assert_eq!(app.running, open);
+    }
+}
+
+#[tokio::test]
 async fn unsent_text_survives_a_queued_prompt_a_command_and_a_restart() {
     if !crate::isolated_test_profile::enter(
         "tui::tests::unsent_text_survives_a_queued_prompt_a_command_and_a_restart",

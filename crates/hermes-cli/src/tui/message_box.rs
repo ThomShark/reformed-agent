@@ -205,6 +205,8 @@ impl TuiState {
         input: &str,
         edited: Result<Option<String>, AgentError>,
     ) -> String {
+        // A second or a held Ctrl+C was for the editor and must not close the chat.
+        self.stopped_at = Some(Instant::now());
         let (kept, notice) = match edited {
             Ok(Some(text)) if !commands::is_slash_command(&text, Some(&app.config)) => return text,
             Ok(Some(text)) => (Some(text), "Press Enter to run this command".to_string()),
