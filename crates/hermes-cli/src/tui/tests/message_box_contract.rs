@@ -427,9 +427,10 @@ fn only_typed_characters_extend_a_search() {
     state.insert_paste_at_cursor("er");
     box_press(&mut state, &mut app, KeyCode::Char('w'), CTRL);
     assert_eq!(state.input, "a@ber");
-    box_press(&mut state, &mut app, KeyCode::Char('z'), CTRL);
     box_press(&mut state, &mut app, KeyCode::Char('r'), CTRL);
     assert!(!state.history_search_active);
-    let undone = box_press(&mut state, &mut app, KeyCode::Char('z'), CTRL);
-    assert_eq!(undone, at_end("old"));
+    for undone in ["a@b", "old"] {
+        let after = box_press(&mut state, &mut app, KeyCode::Char('z'), CTRL);
+        assert_eq!(after, at_end(undone));
+    }
 }
