@@ -490,7 +490,7 @@ async fn native_tui_refreshes_activity_counts_without_keyboard_input() {
         "session_info": {"session_id": "fixture-parent"},
         "messages": [{"role": "User", "content": "Check the fixtures"}]
     });
-    let saved = sessions.join("session_fixture-parent.json");
+    let saved = sessions.join("fixture-parent.json");
     std::fs::write(saved, chat.to_string()).unwrap();
     let args = ["--ignore-user-config", "--ignore-rules", "resume"];
     let args = [&args[..], &["fixture-parent"]].concat();
