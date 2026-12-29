@@ -291,7 +291,9 @@ pub(super) fn intercept(
             }
             None
         }
+        // A paste counts as a key that answers nothing.
         TerminalEvent::Paste(_) => {
+            state.approvals.on_key(KeyCode::Null.into(), read_at);
             state.status_message = PASTE_IGNORED.to_string();
             None
         }
