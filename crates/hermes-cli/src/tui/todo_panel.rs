@@ -22,6 +22,8 @@ struct TodoItem {
     mark: char,
     /// Whether this chat created or updated the item. The tool's list holds those of every chat.
     own: bool,
+    /// Its place in the list.
+    place: usize,
 }
 
 impl TodoItem {
@@ -35,13 +37,16 @@ impl TodoItem {
 pub(super) struct TodoList {
     session: String,
     items: Vec<TodoItem>,
+    next_place: usize,
     batch: Batch,
 }
 
-/// The updates that the model asked for in one step. They end in any order. A result names only the
-/// item, a failed one not even that, and a step that the agent rolls back sends none.
+/// What the model asked for in one step. The calls end in any order. The result of an update names
+/// only the item, a failed one not even that, and a step that the agent rolls back sends none.
 #[derive(Default)]
 struct Batch {
+    /// The title of each item to create, with its place.
+    creates: Vec<(Value, usize)>,
     updates: Vec<Value>,
     /// The item of each update that succeeded.
     updated: Vec<Value>,
@@ -56,6 +61,9 @@ impl TodoList {
         } else if event["ui_event"] == "tool_start" {
             if todo["action"] == "update" {
                 self.batch.updates.push(todo.clone());
+            } else if todo["action"] == "create" {
+                let place = self.new_place();
+                self.batch.creates.push((todo["title"].clone(), place));
             }
         } else if event["ui_event"] == "tool_complete" {
             if let Some(items) = todo["todos"].as_array() {
@@ -84,6 +92,11 @@ impl TodoList {
         }
     }
 
+    fn new_place(&mut self) -> usize {
+        self.next_place += 1;
+        self.next_place
+    }
+
     /// Changes the item that has the same `id`, or adds it.
     fn put(&mut self, item: &Value, own: bool) {
         let Some(id) = item["id"].as_str() else {
@@ -101,21 +114,28 @@ impl TodoList {
             "in_progress" => '>',
             _ => ' ',
         });
-        let known = self.items.iter().position(|known| known.id == id);
-        let at = known.unwrap_or(self.items.len());
-        if known.is_none() {
+        if !self.items.iter().any(|known| known.id == id) {
+            let creates = &mut self.batch.creates;
+            let asked = creates
+                .iter()
+                .position(|(title, _)| *title == item["title"]);
+            let asked = asked.map(|at| creates.remove(at).1);
+            let place = asked.unwrap_or_else(|| self.new_place());
             self.items.push(TodoItem {
                 id: id.to_string(),
                 title: String::new(),
                 mark: ' ',
                 own: false,
+                place,
             });
+            self.items.sort_by_key(|item| item.place);
         }
-        let known = &mut self.items[at];
-        known.own |= own;
-        known.mark = mark.unwrap_or(known.mark);
-        if let Some(title) = title {
-            known.title = title;
+        for known in self.items.iter_mut().filter(|known| known.id == id) {
+            known.own |= own;
+            known.mark = mark.unwrap_or(known.mark);
+            if let Some(title) = &title {
+                known.title.clone_from(title);
+            }
         }
     }
 

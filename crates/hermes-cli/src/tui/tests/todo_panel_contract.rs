@@ -46,6 +46,39 @@ fn list(items: &[(&str, &str)]) -> TodoList {
 }
 
 #[test]
+fn items_created_together_keep_the_order_the_agent_gave_them() {
+    let mut todos = TodoList::default();
+    created(&mut todos, "first", "Open the ledger");
+    step(&mut todos);
+    let asked = ["Match", "Lost", "Check", "Check", "Draft"];
+    for title in asked {
+        started(&mut todos, json!({"action": "create", "title": title}));
+    }
+    // They end in any order, and 1 fails.
+    finished(&mut todos, json!({"error": "no room"}));
+    for (id, title) in [
+        ("e", "Draft"),
+        ("c", "Check"),
+        ("a", "Match"),
+        ("d", "Check"),
+    ] {
+        created(&mut todos, id, title);
+    }
+    step(&mut todos);
+    created(&mut todos, "last", "Lost");
+    let titles: Vec<_> = todos.shown().map(|item| item.title.as_str()).collect();
+    let expected = [
+        "Open the ledger",
+        "Match",
+        "Check",
+        "Check",
+        "Draft",
+        "Lost",
+    ];
+    assert_eq!(titles, expected);
+}
+
+#[test]
 fn the_list_follows_the_calls_of_the_tool() {
     let mut todos = TodoList::default();
     assert!(todos.lines(true, 9).is_empty());
