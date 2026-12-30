@@ -1767,6 +1767,7 @@
                 "TRUSTEDROUTER_API_KEY",
                 "https://api.trustedrouter.com/v1",
             ),
+            ("nodecode", "Nodecode", "NODECODE_API_KEY", "https://api.nodecode.ai/v1"),
         ];
         for (provider, display, key_var, base_url) in cases {
             assert_eq!(setup_provider_display(provider), display);
@@ -1794,6 +1795,10 @@
         assert_eq!(
             secret_provider_aliases("trusted-router"),
             vec!["trustedrouter", "trusted-router", "trustedrouter.com"]
+        );
+        assert_eq!(
+            secret_provider_aliases("nodecode.ai"),
+            vec!["nodecode", "nodecode.ai", "nodecode-ai"]
         );
         assert_eq!(provider_env_var("fw"), Some("FIREWORKS_API_KEY"));
         assert_eq!(
@@ -1827,6 +1832,10 @@
                 "trustedrouter:trustedrouter/auto",
                 "TrustedRouter auto (multi-provider)"
             ))
+        );
+        assert_eq!(
+            offered("nodecode"),
+            Some(("nodecode:nodecode-cyber-v1", "Nodecode Cyber v1"))
         );
         assert_eq!(setup_provider_display("fixture-unknown"), "Provider");
         assert!(setup_provider_env_keys("fixture-unknown").is_empty());
@@ -1867,6 +1876,7 @@
             ("REKA_API_KEY", "reka"),
             ("BF16_API_KEY", "bf16"),
             ("TRUSTEDROUTER_API_KEY", "trustedrouter"),
+            ("NODECODE_API_KEY", "nodecode"),
         ];
         let manager = AuthManager::new(
             FileTokenStore::new(secret_vault_path_for_cli(&cli))
@@ -1909,6 +1919,7 @@
                 Some("vault-reka-key".to_string()),
                 Some("vault-bf16-key".to_string()),
                 Some("vault-trustedrouter-key".to_string()),
+                Some("vault-nodecode-key".to_string()),
             ]
         );
     }

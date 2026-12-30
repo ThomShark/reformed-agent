@@ -199,6 +199,7 @@ pub fn provider_picker_description(provider: &str) -> &'static str {
             "together" => "Together AI (Chat models on Together AI)",
             "reka" => "Reka (OpenAI-compatible API for open-weight models)",
             "bf16" => "bf16.ai (Uncensored open-weight models, 1M context)",
+            "nodecode" => "Nodecode (Uncensored coding and security model, 1M context)",
             "gmi" => "GMI Cloud (Multi-model direct API)",
             "kilocode" => "Kilo Code (Kilo Gateway API)",
             "opencode-zen" => "OpenCode Zen (Curated models, pay-as-you-go)",
@@ -750,6 +751,8 @@ mod tests {
         "BF16_BASE_URL",
         "TRUSTEDROUTER_API_KEY",
         "TRUSTEDROUTER_BASE_URL",
+        "NODECODE_API_KEY",
+        "NODECODE_BASE_URL",
     ];
 
     struct ScopedCatalogEnv {
@@ -788,12 +791,13 @@ mod tests {
 
     #[test]
     fn scoped_catalog_env_hides_the_real_home_and_every_direct_provider_key() {
-        const KEYS: [&str; 5] = [
+        const KEYS: [&str; 6] = [
             "COREWEAVE_API_KEY",
             "TOGETHER_API_KEY",
             "REKA_API_KEY",
             "BF16_API_KEY",
             "TRUSTEDROUTER_API_KEY",
+            "NODECODE_API_KEY",
         ];
         let _guard = env_guard();
         let tmp = tempfile::tempdir().expect("tempdir");
@@ -1859,6 +1863,7 @@ mod tests {
             "REKA_API_KEY",
             "BF16_API_KEY",
             "TRUSTEDROUTER_API_KEY",
+            "NODECODE_API_KEY",
         ]);
         for key in [
             "COREWEAVE_API_KEY",
@@ -1866,6 +1871,7 @@ mod tests {
             "REKA_API_KEY",
             "BF16_API_KEY",
             "TRUSTEDROUTER_API_KEY",
+            "NODECODE_API_KEY",
         ] {
             std::env::remove_var(key);
         }
@@ -1911,6 +1917,10 @@ mod tests {
         assert_eq!(
             provider_curated_models("trustedrouter").first(),
             Some(&"trustedrouter/auto")
+        );
+        assert_eq!(
+            provider_model_ids("nodecode.ai").await,
+            ["nodecode-cyber-v1"]
         );
         // CoreWeave bundles no models: nothing to offer until a listing succeeds.
         assert!(provider_curated_models("coreweave").is_empty());
@@ -1963,6 +1973,10 @@ mod tests {
             (
                 "trustedrouter",
                 "TrustedRouter (OpenAI-compatible gateway to many providers)",
+            ),
+            (
+                "nodecode",
+                "Nodecode (Uncensored coding and security model, 1M context)",
             ),
         ] {
             assert_eq!(provider_picker_description(provider), description);
