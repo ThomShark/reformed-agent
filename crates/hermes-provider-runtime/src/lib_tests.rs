@@ -1953,6 +1953,7 @@ mod tests {
         for (provider, runtime, model) in [
             ("gemini", "gemini", "gemini-2.5-flash"),
             ("trusted-router", "trustedrouter", "openai/gpt-4o-mini"),
+            ("nodecode.ai", "nodecode", "nodecode-cyber-v1"),
         ] {
             let res = verify_api_key(&ApiKeyVerificationRequest {
                 provider: provider.to_string(),
