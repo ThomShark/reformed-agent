@@ -64,6 +64,7 @@ mod state;
 mod state_part2;
 mod state_part3;
 mod stream;
+mod sub_agent_list;
 mod tab_status;
 mod todo_panel;
 mod workspace;

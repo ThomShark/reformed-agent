@@ -69,6 +69,8 @@ mod session_rows;
 mod todo_stream_tests;
 pub use session_rows::messages_from_rows;
 pub(crate) use session_rows::paired_tool_rows;
+pub(crate) mod sub_agents;
+pub(crate) use sub_agents::SubAgentRecords;
 
 // Keep these includes in original item order. This is a layout-only split that
 // leaves the app surface in the same module namespace while making each major
