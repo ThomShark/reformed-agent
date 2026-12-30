@@ -137,6 +137,35 @@ fn a_resumed_chat_shows_a_time_on_new_messages_only() {
 }
 
 #[test]
+fn a_reply_that_adds_system_messages_gets_a_time_and_moves_no_line() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = build_test_app(home.path());
+    app.messages = turn("one").to_vec();
+    app.push_ui_assistant("Resumed the chat.");
+    app.messages.push(Message::user("two"));
+    app.push_ui_assistant("Queued.");
+    let mut state = drawn_with(&app, 5);
+    let [prompt, reply] = turn("two");
+    let messages = [
+        &[Message::system("rules")][..],
+        &turn("one")[..],
+        &[Message::system("context"), prompt, reply][..],
+    ]
+    .concat();
+    let result = |messages| hermes_core::AgentResult {
+        messages,
+        ..hermes_core::AgentResult::default()
+    };
+    app.apply_agent_result(result(messages));
+    draw(&app, &mut state);
+    assert_eq!(shown_times(&state), ["1", "2", "3", "4", "5", "now"]);
+
+    // A run that dropped messages drops the lines after them.
+    app.apply_agent_result(result(vec![Message::system("rules"), Message::user("one")]));
+    assert!(app.ui_messages.is_empty());
+}
+
+#[test]
 fn times_stay_with_their_message_or_go() {
     let key = |text: &&str| message_time_keys(&[Message::user(*text)])[0];
     let before = [("a", 1), ("b", 2), ("a", 3)].map(|(text, time)| (key(&text), second(time)));

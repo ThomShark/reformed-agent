@@ -861,7 +861,7 @@ impl App {
                             .await
                         {
                             let compressed = result.compressed_transcripts;
-                            self.messages = result.messages;
+                            self.take_run_messages(result.messages);
                             // Save the turns this run compressed before the
                             // continuation replaces its result.
                             self.autosave_compressed_continuation_snapshot(&compressed);
