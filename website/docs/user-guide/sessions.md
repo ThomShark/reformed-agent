@@ -10,7 +10,7 @@ Hermes Agent automatically saves every conversation as a session. Sessions enabl
 
 ## How Sessions Work
 
-Every conversation — whether from the CLI, Telegram, Discord, Slack, WhatsApp, Signal, Matrix, Teams, or any other messaging platform — is stored as a session with full message history. Sessions are tracked in two complementary systems:
+Every conversation — whether from the CLI, Telegram, DingTalk, Weixin or any other platform that can receive messages — is stored as a session with full message history. Sessions are tracked in two complementary systems:
 
 1. **SQLite database** (`~/.reformed-agent/sessions.db`) — structured session metadata with FTS5 full-text search
 2. **JSON session files** (`~/.reformed-agent/sessions/`) — a snapshot of each CLI session, used by `hermes resume` and `hermes sessions`
@@ -122,11 +122,11 @@ You can also rename existing sessions from the command line:
 hermes sessions rename --id 3f2a9c1e-7b4d-4e0a-9c55-2d8e61f0a7b3 --name auth-refactor
 ```
 
-`/title My Research` gives the current session a title of up to 100 characters without changing its name. The desktop app and the TUI show it. `/title` alone prints it. The session needs at least 1 saved message.
+`/title My Research` gives the current session a title of up to 100 characters without changing its name. The desktop app and the TUI show it. `/title` alone prints it. In the desktop app, open the chat and choose **Rename**. The session needs at least 1 saved message.
 
 ### /title in Messaging Platforms
 
-The `/title` command works in all gateway platforms (Telegram, Discord, Slack, WhatsApp):
+The `/title` command works in all gateway platforms that can receive messages (Telegram, DingTalk, Weixin, etc.):
 
 - `/title My Research` — set the session title
 - `/title` — show the current title
