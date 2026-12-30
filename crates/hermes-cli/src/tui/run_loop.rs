@@ -278,6 +278,7 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
         state.draft_saver.tick(Instant::now());
         needs_redraw |= show_provider_lists(&mut state).await;
         needs_redraw |= show_provider_models(&mut state, &app).await;
+        needs_redraw |= state.workspace.poll(&app);
         app.command_approval
             .ask_through(Some(approval_sender.clone()));
         tui.set_mouse_capture(app.mouse_enabled())

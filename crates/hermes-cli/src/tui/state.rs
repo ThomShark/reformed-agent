@@ -135,6 +135,8 @@ pub struct TuiState {
     pub(super) models_usable_from: Option<Instant>,
     /// Messages typed whilst a reply ran, which wait to be sent.
     pub(super) queued: queued_messages::QueuedMessages,
+    pub(super) todos: todo_panel::TodoList,
+    pub(super) workspace: workspace::Workspace,
 }
 
 /// A section of tool output that can be folded/expanded.
@@ -245,6 +247,8 @@ impl Default for TuiState {
             provider_models: None,
             models_usable_from: None,
             queued: queued_messages::QueuedMessages::default(),
+            todos: todo_panel::TodoList::default(),
+            workspace: workspace::Workspace::default(),
         }
     }
 }
@@ -340,6 +344,7 @@ impl TuiState {
         self.stream_muted = false;
         self.stream_needs_break = false;
         self.active_tools.clear();
+        self.todos.turn_started();
         self.last_usage_total_emitted = None;
         self.timeline_seq = 0;
         self.live_thinking.clear();

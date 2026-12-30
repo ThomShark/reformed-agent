@@ -45,7 +45,7 @@ mod tests {
         }
     }
 
-    fn build_test_app(home: &Path) -> App {
+    pub(in crate::tui) fn build_test_app(home: &Path) -> App {
         let config_dir = home.join("config");
         std::fs::create_dir_all(&config_dir).expect("create config dir");
         let cli = crate::cli::Cli::try_parse_from(vec![

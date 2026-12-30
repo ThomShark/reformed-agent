@@ -14,7 +14,8 @@ pub(in crate::tui) fn render_messages(
     let base_block = Block::default()
         .borders(Borders::ALL)
         .style(Style::default().bg(colors.background))
-        .border_style(Style::default().fg(colors.status_bar_dim));
+        .border_style(Style::default().fg(colors.status_bar_dim))
+        .title(state.workspace.border_title(area.width));
     let inner = base_block.inner(area);
     if inner.width == 0 || inner.height == 0 {
         frame.render_widget(Clear, area);

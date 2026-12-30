@@ -52,9 +52,11 @@ use hermes_cli_ui::tool_preview::{build_tool_preview_from_value, tool_emoji};
 mod approval_prompt;
 pub(crate) use approval_prompt::{enter_is_early, list_usable_from};
 mod backtrack;
+mod colour_depth;
 mod core;
 mod draft_saver;
 mod message_box;
+mod one_line;
 mod queued_messages;
 mod rendering;
 mod run_loop;
@@ -63,6 +65,8 @@ mod state_part2;
 mod state_part3;
 mod stream;
 mod tab_status;
+mod todo_panel;
+mod workspace;
 
 use backtrack::BacktrackEdit;
 // `self::`, as `core` alone is ambiguous with the standard crate.
