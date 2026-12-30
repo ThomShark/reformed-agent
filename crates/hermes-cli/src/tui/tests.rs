@@ -1987,9 +1987,9 @@ mod tests {
         assert_eq!(inline.content, "report.log");
         assert_eq!(inline.style.fg, Some(colors.accent));
         assert_eq!(text[2], "    • Confirm inputs");
-        assert_eq!(text[3], "    │ Check │ Outcome │");
-        assert!(text[4].starts_with("    ├─") && text[4].ends_with('┤'));
-        assert_eq!(text[5], "    │ Report │ Ready │");
+        assert_eq!(text[3], "    │ Check  │ Outcome │");
+        assert_eq!(text[4], "    ├────────┼─────────┤");
+        assert_eq!(text[5], "    │ Report │   Ready │");
         assert_eq!(text[6], "    1. Continue");
         assert_eq!(text[7], "    2) Finish");
     }

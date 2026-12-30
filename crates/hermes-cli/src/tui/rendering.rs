@@ -11,6 +11,9 @@ mod modals_events;
 mod reply_address_tests;
 #[cfg(test)]
 mod reply_format_tests;
+mod reply_table;
+#[cfg(test)]
+mod reply_table_tests;
 mod tool_messages;
 mod transcript_lines;
 
