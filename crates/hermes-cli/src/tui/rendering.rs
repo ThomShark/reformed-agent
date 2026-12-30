@@ -5,6 +5,7 @@ mod assistant_markdown;
 mod frame_runtime;
 mod header_live_details;
 mod inline_markdown;
+mod message_times;
 mod message_window;
 mod modals_events;
 #[cfg(test)]
@@ -18,6 +19,7 @@ pub(super) use assistant_markdown::*;
 pub use frame_runtime::*;
 pub(super) use header_live_details::*;
 pub(super) use inline_markdown::*;
+pub(super) use message_times::*;
 pub(super) use message_window::*;
 pub(super) use modals_events::*;
 pub(super) use tool_messages::*;

@@ -11,7 +11,7 @@
 //! - Status bar with model/session info (9.6)
 //! - Theme/skin engine support (9.8)
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::io::{Stdout, Write};
 use std::time::{Duration, Instant};
 
@@ -60,6 +60,7 @@ mod one_line;
 mod queued_messages;
 mod rendering;
 mod run_loop;
+mod session_notes;
 mod state;
 mod state_part2;
 mod state_part3;
