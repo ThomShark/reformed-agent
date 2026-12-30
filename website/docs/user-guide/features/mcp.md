@@ -166,6 +166,8 @@ These utility tools are now capability-aware:
 
 So a server that exposes callable tools but no resources/prompts will not get those extra wrappers.
 
+If the server's entry has an `allowed_tools` list, name the utility tools you want in it too: Hermes registers no tool that the list leaves out.
+
 ## Per-server filtering
 
 You can control which tools each MCP server contributes to Hermes, allowing fine-grained management of your tool namespace.
@@ -415,7 +417,7 @@ mcp_servers:
     command: "my-mcp-server"
     sampling:
       enabled: true            # Enable sampling (default: true)
-      model: "openai/gpt-4o"  # Override model for sampling requests (optional)
+      model: "openai/gpt-6-luna"  # Override model for sampling requests (optional)
       max_tokens_cap: 4096     # Max tokens per sampling response (default: 4096)
       timeout: 30              # Timeout in seconds per request (default: 30)
       max_rpm: 10              # Rate limit: max requests per minute (default: 10)

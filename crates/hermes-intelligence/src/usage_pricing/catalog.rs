@@ -28,6 +28,7 @@ type SnapshotRateRow = (
 /// - Nodecode (30 December 2026): <https://nodecode.ai/docs/pricing>
 const OFFICIAL_PRICING_ROWS: &[SnapshotRateRow] = &[
     // OpenAI
+    ("openai", "gpt-6-luna", 0.10, 0.50, Some(0.01), Some(0.125)),
     ("openai", "gpt-4o", 2.50, 10.0, Some(1.25), None),
     ("openai", "gpt-4o-mini", 0.15, 0.60, Some(0.075), None),
     ("openai", "gpt-4.1", 2.00, 8.0, Some(0.50), None),

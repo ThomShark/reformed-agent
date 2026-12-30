@@ -14,6 +14,11 @@ impl App {
 
         let mut config = config;
         apply_cli_runtime_overrides(&mut config, &cli);
+        if let Some(crate::cli::CliCommand::Chat(args)) = &cli.command {
+            if let Some(name) = &args.preload_skill {
+                crate::commands::preload_chat_skill(&mut config, name)?;
+            }
+        }
         Self::apply_explore_first_runtime_defaults(&config);
 
         if config.sessions.auto_prune {
@@ -134,6 +139,8 @@ impl App {
             messages: Vec::new(),
             ui_messages: Vec::new(),
             session_id,
+            process_started_at: jiff::Timestamp::now(),
+            process_clock: std::time::Instant::now(),
             running: true,
             current_model,
             last_usage: None,
@@ -153,6 +160,7 @@ impl App {
             pending_theme: None,
             pending_image_hint: None,
             session_objective: None,
+            history_redone_from: None,
             pending_input_prefill: None,
             pending_agent_seed: None,
             pending_system_notes: Vec::new(),

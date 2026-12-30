@@ -563,7 +563,7 @@ impl AgentLoop {
         Self::builtin_degrade_model(primary_provider.as_str(), self.config.model.as_str())
     }
 
-    const BUILTIN_DEGRADE_MODEL: &'static str = "openai:gpt-4o-mini";
+    const BUILTIN_DEGRADE_MODEL: &'static str = "openai:gpt-6-luna";
 
     /// The system message the turn limit adds before it asks for a summary; a caller finds it
     /// in [`AgentResult::messages`] to tell that stop from the others.
@@ -886,11 +886,9 @@ impl AgentLoop {
                         .get("context")
                         .and_then(|v| v.as_str())
                         .map(str::to_string),
-                    inherited_tool_schemas: if requested_toolset.is_none() {
-                        tool_schemas.to_vec()
-                    } else {
-                        Vec::new()
-                    },
+                    // Always pass the parent's tool surface so requesting an explicit
+                    // toolset name cannot widen a child beyond the parent's capabilities.
+                    inherited_tool_schemas: tool_schemas.to_vec(),
                     toolset: requested_toolset,
                     model: parsed
                         .get("model")

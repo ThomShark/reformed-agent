@@ -139,13 +139,15 @@ Long sessions accumulate tokens. When you notice responses slowing down or getti
 
 Need to research three topics at once? Ask the agent to use `delegate_task` with parallel subtasks. Each subagent runs independently with its own context, and only the final summaries come back — massively reducing your main conversation's token usage.
 
+Type `/agents`, even whilst the agent replies to your message, to see which subagents are running and how long each has taken.
+
 ### Use a Script for Batch Operations
 
 Instead of running terminal commands one at a time, ask the agent to write a script that does everything at once. "Write a Python script to rename all `.jpeg` files to `.jpg` and run it" is cheaper and faster than renaming files individually.
 
 ### Choose the Right Model
 
-Use `/model` to switch models mid-session. Use a frontier model (Claude Sonnet/Opus, GPT-4o) for complex reasoning and architecture decisions. Switch to a faster model for simple tasks like formatting, renaming, or boilerplate generation.
+Use `/model` to switch models mid-session. Use a frontier model (Claude Sonnet/Opus, GPT-5.5) for complex reasoning and architecture decisions. Switch to a faster model for simple tasks like formatting, renaming, or boilerplate generation.
 
 :::tip
 Run `/usage` periodically to see your token consumption. Run `hermes insights` in a shell to see how many sessions and messages you had over the last 30 days.
