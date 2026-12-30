@@ -146,7 +146,7 @@ In the chat that the `hermes` command starts, `/agents` opens a list of this cha
 
 You can only look at the list. Type to filter it and press `Esc` to close it. It has no keys to stop or pause a subagent, and it does not show cost, tokens, files or a turn history.
 
-`/agents pause` stops the agent from starting new subagents, and `/agents resume` allows it again. Subagents that are already running carry on. `/agents status` prints the background jobs and whether delegation is paused. These 3 do not work whilst a reply runs: press `Ctrl+C` to stop the reply first.
+`/agents pause` stops the agent from starting new subagents, and `/agents resume` allows it again. Subagents that already run in the background carry on. `/agents status` prints the background jobs and whether delegation is paused. These 3 do not work whilst a reply runs, so wait for it to end. `Ctrl+C` stops the reply sooner, but it also cancels every running subagent.
 
 The [TUI](/user-guide/tui#slash-commands) has its own `/agents` overlay, which stays empty with the built-in gateway.
 

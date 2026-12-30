@@ -139,7 +139,7 @@ Long sessions accumulate tokens. When you notice responses slowing down or getti
 
 Need to research three topics at once? Ask the agent to use `delegate_task` with parallel subtasks. Each subagent runs independently with its own context, and only the final summaries come back — massively reducing your main conversation's token usage.
 
-Type `/agents` at any time, even during a reply, to see which subagents are running and how long each has taken.
+Type `/agents`, even whilst the agent replies to your message, to see which subagents are running and how long each has taken.
 
 ### Use a Script for Batch Operations
 
