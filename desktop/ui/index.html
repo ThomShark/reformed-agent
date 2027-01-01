@@ -261,6 +261,8 @@
                 <p id="chat-hint" class="field-hint">
                   To send, choose Send or press Enter. Shift+Enter starts a new line.
                 </p>
+                <ul id="chat-images" class="chat-images" aria-label="Images to send" hidden></ul>
+                <p id="chat-images-note" class="field-error" role="alert" hidden></p>
                 <p id="chat-error" class="field-error" role="alert" hidden></p>
               </div>
 
@@ -271,6 +273,18 @@
                 <button type="button" id="chat-stop-btn" class="btn-secondary" disabled>
                   Stop
                 </button>
+                <button type="button" id="chat-image-btn" class="btn-secondary" aria-describedby="chat-images-hint">
+                  Add images
+                </button>
+                <label for="chat-image-input" class="sr-only">Choose images to attach</label>
+                <input
+                  type="file"
+                  id="chat-image-input"
+                  accept="image/png,image/jpeg,image/gif,image/webp,image/bmp"
+                  multiple
+                  hidden
+                />
+                <span id="chat-images-hint" class="sr-only">You can also paste or drop images in the message box.</span>
               </div>
 
               <div class="chat-settings">
