@@ -280,7 +280,7 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
         // Here, as the frame tick can wait for as long as other events keep coming.
         state.draft_saver.tick(Instant::now());
         needs_redraw |= start_day(&mut state, jiff::Zoned::now().date());
-        needs_redraw |= show_provider_lists(&mut state).await;
+        needs_redraw |= show_provider_lists(&mut state, &app).await;
         needs_redraw |= show_provider_models(&mut state, &app).await;
         needs_redraw |= state.workspace.poll(&app);
         needs_redraw |= sub_agent_list::show(&mut state).await;
@@ -353,6 +353,17 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
                         let is_submit = is_submit_shortcut(&key, &state.input);
 
                         if is_submit {
+                            if queued_messages::submit_stop(
+                                &mut app,
+                                &mut state,
+                                &mut active_agent_task,
+                                &mut tui.stream_events,
+                            )
+                            .await
+                            {
+                                needs_redraw = true;
+                                continue;
+                            }
                             if !can_submit_input(&mut app, &mut state) {
                                 needs_redraw = true;
                                 continue;
@@ -424,11 +435,7 @@ pub async fn run(mut app: App) -> Result<(), AgentError> {
                         needs_redraw = true;
                     }
                     TerminalEvent::Resize => {
-                        let _ = tui.terminal.autoresize();
-                        state.transcript_cache = TranscriptCache::default();
-                        if state.auto_follow_transcript {
-                            state.scroll_offset = 0;
-                        }
+                        take_new_size(&mut tui.terminal, &mut state);
                         needs_redraw = true;
                     }
                     TerminalEvent::Mouse(mouse) => {
@@ -577,7 +584,7 @@ pub(super) async fn handle_ctrl_c(
     }
 }
 
-/// Ctrl+C whilst a turn runs: ends its work and keeps the interface and the conversation.
+/// Ctrl+C or `/stop` whilst a turn runs: ends its work and keeps the interface and the conversation.
 /// Returns `false` when no turn runs.
 pub(super) async fn stop_running_turn(
     app: &mut App,
@@ -604,9 +611,7 @@ pub(super) async fn stop_running_turn(
         app.push_ui_assistant(INTERRUPTED_NOTICE);
         state.finish_processing_cycle(INTERRUPTED_ACTIVITY);
         state.status_message.clear();
-        state.stream_buffer.clear();
-        state.stream_muted = false;
-        state.stream_needs_break = false;
+        state.reset_stream_buffer();
         state.active_tools.clear();
     }
     queued_messages::reply_stopped(app, state, redirect_requeued);
@@ -794,7 +799,7 @@ async fn run_tui_slash_command(app: &mut App, state: &mut TuiState, input: &str)
         }
         if let [arg] = args.as_slice() {
             if let Some(provider) = model_command_provider(arg) {
-                open_provider_model_modal(state, &provider);
+                open_provider_model_modal(state, app, &provider);
                 state.status_message = format!("Choose {provider} model");
                 return true;
             }

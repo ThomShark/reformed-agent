@@ -1352,8 +1352,8 @@ fn compressing_runs_keep_the_prefill_and_the_persisted_user_message() {
 
 #[test]
 fn runs_store_only_the_tool_calls_they_answer() {
-    // The model repeats a call. The run executes it once, so the stored
-    // assistant message, and its replayed Anthropic blocks, keep one call.
+    // The model repeats a call with a new ID. Both calls are legitimate,
+    // so the stored assistant message and replayed Anthropic blocks keep both.
     fn repeated_call(id: &str) -> hermes_core::ToolCall {
         hermes_core::ToolCall {
             id: id.to_string(),
@@ -1388,10 +1388,15 @@ fn runs_store_only_the_tool_calls_they_answer() {
             } else {
                 let mut message = Message::assistant_with_tool_calls(
                     None,
-                    vec![repeated_call("call_a"), repeated_call("call_b")],
+                    vec![
+                        repeated_call("call_a"),
+                        repeated_call("call_a"),
+                        repeated_call("call_b"),
+                    ],
                 );
                 message.anthropic_content_blocks = Some(vec![
                     serde_json::json!({"type": "thinking", "thinking": "echo", "signature": "sig"}),
+                    serde_json::json!({"type": "tool_use", "id": "call_a", "name": "echo", "input": {}}),
                     serde_json::json!({"type": "tool_use", "id": "call_a", "name": "echo", "input": {}}),
                     serde_json::json!({"type": "tool_use", "id": "call_b", "name": "echo", "input": {}}),
                 ]);
@@ -1421,8 +1426,10 @@ fn runs_store_only_the_tool_calls_they_answer() {
                 vec![
                     stream_chunk_tool_name(0, "call_a", "echo"),
                     stream_chunk_tool_args(0, "{}"),
-                    stream_chunk_tool_name(1, "call_b", "echo"),
+                    stream_chunk_tool_name(1, "call_a", "echo"),
                     stream_chunk_tool_args(1, "{}"),
+                    stream_chunk_tool_name(2, "call_b", "echo"),
+                    stream_chunk_tool_args(2, "{}"),
                     stream_chunk_finish("tool_calls"),
                 ]
             };
@@ -1488,7 +1495,7 @@ fn runs_store_only_the_tool_calls_they_answer() {
         .filter(|block| block["type"] == "tool_use")
         .filter_map(|block| block["id"].as_str())
         .collect();
-    assert_eq!(replayed, ["call_a"]);
+    assert_eq!(replayed, ["call_a", "call_b"]);
 }
 
 #[tokio::test]
@@ -2426,6 +2433,60 @@ async fn plain_and_streamed_runs_wait_for_their_session_end_hook() {
         let observed = observed.lock().unwrap();
         assert!(observed.iter().any(|message| message["content"] == input));
     }
+}
+
+#[tokio::test]
+async fn oversized_attachment_keeps_the_prompt_and_reports_the_limit() {
+    let dir = tempfile::Builder::new()
+        .prefix("attachment-")
+        .tempdir_in(".")
+        .expect("folder");
+    std::fs::write(dir.path().join("note.txt"), "sample ".repeat(100_000)).expect("large note");
+    let folder = dir
+        .path()
+        .file_name()
+        .expect("folder name")
+        .to_string_lossy();
+    let missing = format!("@file:{folder}/missing.txt");
+    let prompt = format!("question {missing} @file:{folder}/note.txt");
+    let log = dir.path().join("warnings.log");
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_target(false)
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(Mutex::new(std::fs::File::create(&log).expect("log")))
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let notices = Arc::new(Mutex::new(Vec::new()));
+    let seen = notices.clone();
+    let agent = AgentLoop::new(
+        AgentConfig {
+            model: "gpt-4".into(),
+            ..AgentConfig::default()
+        },
+        Arc::new(ToolRegistry::new()),
+        Arc::new(DummyProvider),
+    )
+    .with_callbacks(AgentCallbacks {
+        status_callback: Some(Arc::new(move |kind, text| {
+            assert_eq!(kind, "lifecycle");
+            seen.lock().expect("notices").push(text.to_owned());
+        })),
+        ..AgentCallbacks::default()
+    });
+    agent
+        .expand_context_references(&mut [Message::user(&missing)])
+        .await;
+    let mut messages = [Message::user(&prompt)];
+    agent.expand_context_references(&mut messages).await;
+    assert_eq!(messages[0].content.as_deref(), Some(prompt.as_str()));
+    let notices = notices.lock().expect("notices");
+    assert_eq!(notices.len(), 1);
+    assert!(notices[0].contains("50% hard limit"));
+    assert!(!notices[0].contains(folder.as_ref()));
+    let warnings = std::fs::read_to_string(log).expect("warnings");
+    assert_eq!(warnings.trim(), format!("WARN {}", notices[0]));
 }
 
 #[test]

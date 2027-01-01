@@ -8,6 +8,7 @@ pub mod background;
 pub mod cli;
 pub mod engine;
 pub mod gateway;
+mod images;
 pub mod instance;
 pub mod ipc;
 mod links;
@@ -17,6 +18,7 @@ pub mod owned;
 pub mod recovery;
 pub mod rpc;
 pub mod sessions;
+mod so_far;
 pub mod state;
 mod unsent;
 

@@ -14,9 +14,12 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::MockBehavior;
+use super::MockFaults;
 use super::MockSession;
 use super::ServerState;
 use super::SetupMode;
+use super::images::reply_image;
+use super::images::take;
 use super::settings::reply_model_options;
 use super::settings::reply_provider_key;
 use super::settings::reply_session_defaults;
@@ -36,6 +39,9 @@ pub(super) async fn handle_rpc_call(
         "session.create" => reply_session_create(ws, state, id).await,
         "session.resume" => return reply_session_resume(ws, state, id, params).await,
         "prompt.submit" => reply_prompt_submit(ws, state, id, params).await,
+        "image.attach_bytes" | "image.detach" => {
+            return reply_image(ws, state, id, method, params).await;
+        }
         "approval.respond" => reply_approval(ws, id, params).await,
         "session.interrupt" => reply_interrupt(ws, state, id, params).await,
         "model.options" => reply_model_options(ws, id).await,
@@ -236,6 +242,50 @@ async fn reply_session_create(ws: &mut WebSocketStream<TcpStream>, state: &Serve
     let _ = ws.send(Message::text(reply.to_string())).await;
 }
 
+/// Another client's message, with the reply so far only for a client that names it.
+fn running_admission(faults: &MockFaults, params: &Value) -> Option<Value> {
+    let named = params["submission_id"] == "elsewhere";
+    let runs = faults.replying && !(named && faults.reply_ends);
+    runs.then(|| {
+        json!({
+            "admission_id": "adm-9", "input_id": "elsewhere", "status": "started", "text": "hello",
+            "streamed_text": named.then_some("**One** two")
+        })
+    })
+}
+
+/// This app's message, behind the reply to another client if one is running.
+fn add_submission(chat: &mut Value, submitted: &str, params: &Value) {
+    // A client that names the other message still has its own waiting.
+    let input = Some(&params["submission_id"]).filter(|id| *id != "elsewhere");
+    let running = matches!(submitted, "started" | "queued");
+    let admission = json!({
+        "admission_id": "adm-1", "input_id": input, "status": submitted, "text": "hello"
+    });
+    chat["replay_epoch"] = json!("epoch-mock-1");
+    let ahead = chat["pending"].as_array().into_iter().flatten().cloned();
+    chat["pending"] = ahead.chain(running.then_some(admission)).collect();
+    chat["submission"] = json!({
+        "input_id": input, "admission_id": "adm-1",
+        "ref": { "session_id": params["session_id"] },
+        "status": if running { submitted } else { "terminal" },
+        "outcome": submitted,
+    });
+}
+
+fn approval_closed(session: &str, seq: usize) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+            "type": "approval.closed",
+            "session_id": session,
+            "seq": seq,
+            "payload": { "request_id": seq.to_string() }
+        }
+    })
+}
+
 async fn reply_session_resume(
     ws: &mut WebSocketStream<TcpStream>,
     state: &ServerState,
@@ -247,6 +297,7 @@ async fn reply_session_resume(
         return true;
     }
     let target_id = params["session_id"].as_str().unwrap_or_default();
+    let replying = running_admission(&state.faults, params);
     let guard = state.sessions.lock().await;
     let mut reply = match guard.iter().find(|sess| sess.id == target_id) {
         Some(sess) => {
@@ -262,7 +313,8 @@ async fn reply_session_resume(
                     "session_id": sess.id,
                     "messages": (!state.faults.no_messages_on_resume).then_some(messages),
                     "message_count": sess.messages.len(),
-                    "running": false
+                    "running": replying.is_some(),
+                    "pending": Vec::from_iter(&replying)
                 }
             })
         }
@@ -272,23 +324,32 @@ async fn reply_session_resume(
             "error": { "code": 4001, "message": "session_not_found" }
         }),
     };
+    drop(guard);
     if let Some(submitted) = state.faults.submitted {
-        let input = &params["submission_id"];
-        let running = matches!(submitted, "started" | "queued");
-        let admission = json!({
-            "admission_id": "adm-1", "input_id": input, "status": submitted, "text": "hello"
-        });
-        reply["result"]["replay_epoch"] = json!("epoch-mock-1");
-        reply["result"]["pending"] = json!(Vec::from_iter(running.then_some(admission)));
-        reply["result"]["submission"] = json!({
-            "input_id": input,
-            "admission_id": "adm-1",
-            "ref": { "session_id": target_id },
-            "status": if running { submitted } else { "terminal" },
-            "outcome": submitted,
-        });
+        add_submission(&mut reply["result"], submitted, params);
+    }
+    if params["submission_id"] == "elsewhere"
+        && send_pre_resume_events(ws, &state.faults, target_id).await
+    {
+        return true;
     }
     let _ = ws.send(Message::text(reply.to_string())).await;
+    false
+}
+
+async fn send_pre_resume_events(
+    ws: &mut WebSocketStream<TcpStream>,
+    faults: &MockFaults,
+    target_id: &str,
+) -> bool {
+    for seq in 0..faults.events_before_resume {
+        let event = approval_closed(target_id, seq);
+        let _ = ws.send(Message::text(event.to_string())).await;
+    }
+    if faults.drop_before_prefix {
+        let _ = ws.send(Message::Close(None)).await;
+        return true;
+    }
     false
 }
 
@@ -312,7 +373,7 @@ async fn reply_prompt_submit(
     }
     let adm = format!("adm-{id}");
     let reply_text = format!("Echo: **{text}**");
-    record_mock_turn(state, &sid, &text, &reply_text).await;
+    record_mock_turn(state, &sid, &take(state, &sid, &text), &reply_text).await;
     emit_submit_turn(ws, state, id, &sid, &adm, &text, &reply_text).await;
 }
 

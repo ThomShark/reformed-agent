@@ -406,6 +406,10 @@ pub struct AgentConfig {
     #[serde(default)]
     pub skip_context_files: bool,
 
+    /// Pass the opening message through as written, including any @ references.
+    #[serde(default)]
+    pub skip_context_references: bool,
+
     /// Explicit workspace directory for project instruction file loading. When
     /// unset, callers fall back to `TERMINAL_CWD` or the process working dir.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -526,6 +530,10 @@ pub struct AgentConfig {
     /// Exact system prompt from SQLite when continuing a session (stable Anthropic prefix cache).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stored_system_prompt: Option<String>,
+
+    /// An unverified legacy prompt. Compare it with the fresh prompt before use.
+    #[serde(skip)]
+    pub legacy_inline_prompt: Option<String>,
 
     /// Progress ratio (0–1) at which Python emits a *caution* budget nudge (`_budget_caution_threshold`).
     #[serde(default = "default_budget_caution_threshold")]
@@ -803,6 +811,7 @@ impl Default for AgentConfig {
             hermes_home: None,
             skip_memory: false,
             skip_context_files: false,
+            skip_context_references: false,
             workspace_dir: None,
             coding_context: default_coding_context(),
             smart_model_routing: SmartModelRoutingConfig::default(),
@@ -830,6 +839,7 @@ impl Default for AgentConfig {
             background_review_enabled: default_background_review_enabled(),
             background_review_metrics_enabled: default_background_review_metrics_enabled(),
             stored_system_prompt: None,
+            legacy_inline_prompt: None,
             budget_caution_threshold: default_budget_caution_threshold(),
             budget_warning_threshold: default_budget_warning_threshold(),
             budget_pressure_enabled: default_budget_pressure_enabled(),

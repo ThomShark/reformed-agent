@@ -285,6 +285,53 @@ fn settled_outcomes_retire_the_record_and_report_once() {
 }
 
 #[test]
+fn a_reply_that_was_not_saved_stays_until_the_person_dismisses_it() {
+    let home = TempDir::new().expect("tempdir");
+    let unsaved = |reply: &str| Outcome::Unsaved(Some(reply.to_owned()));
+    let next = |running| Outcome::Interrupted {
+        prompt: "next".to_owned(),
+        running,
+    };
+    let running = Running {
+        admission_id: "adm-2".to_owned(),
+        queued: false,
+    };
+    let (ledger, view) = settle(home.path(), unsaved("one"));
+    let [message, one] = &view.lines[..] else {
+        panic!("not a reply that was not saved: {view:?}");
+    };
+    let both = format!("{message}\n{one}");
+    let all = format!("{both}\n{message}\nReply: two\n{message}\nReply: three");
+    // The next message runs when the connection comes back, or nobody can say what became of it.
+    for (outcome, starts, count) in [
+        (next(Some(running)), &[message, one][..], 3),
+        (Outcome::Unknown, &[&both], 3),
+        (unsaved("one"), &[message, one], 2),
+        (unsaved("two"), &[&both, message], 3),
+        (unsaved("three"), &[], 3),
+        // The page has room for 5 lines, however many replies there are.
+        (next(None), &[&all], 4),
+    ] {
+        let target = Target::new(home.path(), false);
+        let bytes = b"next".to_vec();
+        fs::write(&target.path, &bytes).expect("write");
+        *ledger.lock() = None;
+        let session = Some("s-1".to_owned());
+        let mut held = ledger.lock();
+        ledger.settle(&mut held, target, Some(bytes), session, (outcome, None));
+        drop(held);
+        let lines = ledger.view(true).lines;
+        assert!(
+            lines.iter().zip(starts).all(|(line, start)| line == *start),
+            "{lines:?}"
+        );
+        assert_eq!(lines.len(), count, "{lines:?}");
+    }
+    ledger.dismiss().expect("dismissal hides it");
+    assert_eq!(ledger.view(true), RecoveryView::default());
+}
+
+#[test]
 fn sending_is_never_blocked_without_a_visible_reason() {
     let home = TempDir::new().expect("tempdir");
     let path = home.path().join(OWNED_RECORD);
@@ -293,43 +340,36 @@ fn sending_is_never_blocked_without_a_visible_reason() {
         running: Some(Running {
             admission_id: "adm-1".to_owned(),
             queued: false,
-            streamed: Some("partial".to_owned()),
         }),
     };
     assert_eq!(running.running().expect("runs").admission_id, "adm-1");
     let (ledger, view) = settle(home.path(), running);
-    let interrupted = "The previous reply was interrupted. A tool may already have run.";
     let waiting = "A message that you send now waits until the previous reply finishes.";
-    assert_eq!(
-        view.lines,
-        [
-            interrupted,
-            "Your message: run the tool",
-            "Reply: partial",
-            waiting
-        ]
-    );
+    assert_eq!(view.lines, [waiting], "the chat shows the reply");
     assert!(!view.dismissible, "a running turn ends on its own");
     ledger.dismiss().expect("nothing to dismiss yet");
     assert!(path.exists(), "a running turn stays recorded until it ends");
     ledger.complete(&complete("s-1", Some("adm-1")));
     assert!(!path.exists());
-    let view = ledger.view(true);
-    assert!(view.dismissible && view.lines.len() == 3);
+    assert_eq!(ledger.view(true), RecoveryView::default());
 
-    for outcome in [
-        Outcome::Unknown,
-        Outcome::Interrupted {
-            prompt: String::new(),
-            running: None,
-        },
+    let cut_short = |prompt: &str| Outcome::Interrupted {
+        prompt: prompt.to_owned(),
+        running: None,
+    };
+    for (outcome, sent) in [
+        (Outcome::Unknown, None),
+        (cut_short(""), None),
+        (
+            cut_short("run the tool"),
+            Some("Your message: run the tool"),
+        ),
     ] {
         let (ledger, view) = settle(home.path(), outcome);
         assert!(view.lines[0].contains("A tool may already have run"));
-        assert_eq!(
-            view.lines[1..],
-            ["Choose Dismiss before you send another message."]
-        );
+        let before = "Choose Dismiss before you send another message.";
+        let rest: Vec<&str> = sent.into_iter().chain([before]).collect();
+        assert_eq!(view.lines[1..], rest);
         assert!(view.dismissible && path.exists());
         ledger.dismiss().expect("dismissal removes the record");
         assert!(!path.exists() && !is_held(&ledger));
@@ -372,7 +412,6 @@ fn a_turn_the_gateway_did_not_accept_in_time_never_blocks_for_good() {
         running: Some(Running {
             admission_id: id.to_owned(),
             queued: false,
-            streamed: None,
         }),
     };
     let begun = || {
